@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from dataclasses import dataclass
 
 log = logging.getLogger("svinoponos.winapi")
@@ -30,6 +31,8 @@ if IS_WINDOWS:
     user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
     user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
     user32.GetMessageW.restype = wintypes.BOOL
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
     user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     kernel32.GetCurrentThreadId.restype = wintypes.DWORD
     kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -107,6 +110,13 @@ _VK.update({"SPACE": 0x20, "INSERT": 0x2D, "DELETE": 0x2E, "HOME": 0x24, "END": 
             "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
             "`": 0xC0, "-": 0xBD, "=": 0xBB, "[": 0xDB, "]": 0xDD, ";": 0xBA, "'": 0xDE,
             ",": 0xBC, ".": 0xBE, "/": 0xBF, "\\": 0xDC})
+_VK.update({f"NUM{d}": 0x60 + d for d in range(10)})
+_VK.update({"PAUSE": 0x13, "SCROLLLOCK": 0x91, "PRINTSCREEN": 0x2C})
+# Кнопки мыши. RegisterHotKey их не умеет, поэтому они (и клавиши, которые заняты другой программой)
+# отслеживаются опросом GetAsyncKeyState: это обычный запрос состояния, без перехватчиков (hook) и без
+# доступа к игре. Клик при этом доходит до игры как обычно.
+VK_MOUSE = {"MOUSE4": 0x05, "MOUSE5": 0x06, "MOUSEMIDDLE": 0x04}
+_VK.update(VK_MOUSE)
 _MODS = {"CTRL": MOD_CONTROL, "CONTROL": MOD_CONTROL, "ALT": MOD_ALT, "SHIFT": MOD_SHIFT, "WIN": MOD_WIN}
 
 
@@ -125,6 +135,23 @@ def parse_hotkey(text: str) -> tuple[int, int]:
     return mods, vk
 
 
+def is_mouse_hotkey(text: str) -> bool:
+    return any(p.strip().upper() in VK_MOUSE for p in (text or "").split("+"))
+
+
+def combo_active(mods: int, vk: int, down) -> bool:
+    """Сочетание нажато прямо сейчас: основная клавиша и ровно те модификаторы, что заданы.
+    down(vk) -> bool говорит, нажата ли клавиша (в тестах подставляется своя)."""
+    if not down(vk):
+        return False
+    want = ((MOD_CONTROL, (0x11,)), (MOD_ALT, (0x12,)), (MOD_SHIFT, (0x10,)), (MOD_WIN, (0x5B, 0x5C)))
+    return all(bool(mods & bit) == any(down(k) for k in keys) for bit, keys in want)
+
+
+def _async_down(vk: int) -> bool:
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
 def probe_hotkey(text: str) -> bool:
     """Свободно ли сочетание в системе: занимаем и тут же отпускаем (в этом же потоке, как требует Windows)."""
     if not IS_WINDOWS:
@@ -133,6 +160,8 @@ def probe_hotkey(text: str) -> bool:
         mods, vk = parse_hotkey(text)
     except ValueError:
         return False
+    if is_mouse_hotkey(text):
+        return True
     if not user32.RegisterHotKey(None, 0xBFFF, mods, vk):
         return False
     user32.UnregisterHotKey(None, 0xBFFF)
@@ -200,7 +229,11 @@ class HotkeyListener:
         self.hotkeys = hotkeys
         self.callback = callback
         self.failed: list[str] = []
-        self.failed_ids: list[int] = []        # какие команды занять не удалось (по id)
+        self.failed_ids: list[int] = []        # какие команды не удалось принять вообще (неверная запись)
+        self.polled_ids: list[int] = []        # кнопки мыши и занятые другой программой клавиши: следим опросом
+        self._poll: dict[int, tuple[int, int]] = {}
+        self._stop_poll = threading.Event()
+        self._poll_thread = None
         self._tid = None
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name="hotkeys", daemon=True)
@@ -224,12 +257,18 @@ class HotkeyListener:
                 self.failed.append(text)
                 self.failed_ids.append(hk_id)
                 continue
-            if user32.RegisterHotKey(None, hk_id, mods, vk):
+            if is_mouse_hotkey(text):
+                self._poll[hk_id] = (mods, vk)
+                self.polled_ids.append(hk_id)
+            elif user32.RegisterHotKey(None, hk_id, mods, vk):
                 registered.append(hk_id)
             else:
-                log.warning("Не удалось занять %s: клавиша уже используется другой программой", text)
-                self.failed.append(text)
-                self.failed_ids.append(hk_id)
+                log.info("%s уже занято другой программой: слежу за ней опросом", text)
+                self._poll[hk_id] = (mods, vk)
+                self.polled_ids.append(hk_id)
+        if self._poll:
+            self._poll_thread = threading.Thread(target=self._poll_loop, name="hotkeys-poll", daemon=True)
+            self._poll_thread.start()
         self._ready.set()
         msg = wintypes.MSG()
         try:
@@ -243,7 +282,23 @@ class HotkeyListener:
             for hk_id in registered:
                 user32.UnregisterHotKey(None, hk_id)
 
+    def _poll_loop(self):
+        import time
+        was = {hk_id: False for hk_id in self._poll}
+        while not self._stop_poll.wait(0.012):
+            for hk_id, (mods, vk) in self._poll.items():
+                now = combo_active(mods, vk, _async_down)
+                if now and not was[hk_id]:
+                    try:
+                        self.callback(hk_id)
+                    except Exception:  # noqa: BLE001
+                        log.exception("Ошибка обработчика хоткея")
+                was[hk_id] = now
+
     def stop(self):
+        self._stop_poll.set()
+        if self._poll_thread is not None:
+            self._poll_thread.join(1.0)
         if IS_WINDOWS and self._tid:
             user32.PostThreadMessageW(self._tid, 0x0012, 0, 0)   # WM_QUIT
             self._thread.join(1.0)    # дождаться, пока клавиши освободятся: сразу после стопа их регистрируют заново

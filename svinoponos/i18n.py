@@ -258,8 +258,13 @@ RU_EN: dict[str, str] = {
     "</b>, камера ": "</b>, camera ",
     # горячие клавиши
     "ГОРЯЧИЕ КЛАВИШИ": "HOTKEYS",
-    "Нажмите на поле справа и просто нажмите свою клавишу — хватит одной, без Ctrl и Alt. Сочетание сохранится и начнёт работать сразу, перезапуск не нужен. Клавиши глобальные: срабатывают поверх игры, а саму игру эта клавиша уже не достигает — берите свободную.":
-        "Click the field on the right and just press your key: one key is enough, no Ctrl or Alt needed. It is saved and works at once, no restart. Hotkeys are global: they work over the game, and the game no longer receives that key, so pick a free one.",
+    "Нажмите на поле справа, а затем нажмите нужную клавишу (подойдёт и одна F1–F24 без Ctrl и Alt) или боковую либо среднюю кнопку мыши. Сочетание сохранится и заработает сразу, перезапуск не нужен. Клавиши клавиатуры срабатывают поверх игры, и игра их уже не получает, поэтому берите свободную. Клик мышью всё равно дойдёт до игры.":
+        "Click the field on the right, then press the key you want (a single F1–F24 is fine, no Ctrl or Alt needed) or a side or middle mouse button. It is saved and works at once, no restart. Keyboard hotkeys work over the game and the game no longer receives them, so pick a free one. Mouse clicks still reach the game.",
+    "Нажмите, затем нажмите клавишу или кнопку мыши. Esc — отмена": "Click, then press a key or a mouse button. Esc cancels",
+    "Нажмите клавишу или кнопку мыши…": "Press a key or a mouse button…",
+    " (боковая «назад»)": " (side button, back)", " (боковая «вперёд»)": " (side button, forward)", " (колёсико)": " (wheel click)",
+    "✓ работает · эту клавишу видит и другая программа": "✓ works · another program also sees this key",
+    "✗ сочетание не распознано — выберите другое": "✗ combination not recognised: pick another",
     "Сбросить": "Reset", "Вернуть ": "Restore ", "Сбросить все": "Reset all",
     "Работают только когда игра в фокусе (в других окнах клавиши свободны)": "Active only when the game is in focus (the keys are free in other windows)",
     "Рекомендуется: одиночные клавиши не будут перехватываться в чате, браузере и т. д.":

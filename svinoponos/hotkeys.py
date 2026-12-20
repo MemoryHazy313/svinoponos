@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .winapi import _MODS, _VK
+from .winapi import _MODS, _VK, VK_MOUSE
 
 BASE_ID = 0xB001
 
@@ -34,12 +34,16 @@ DEFAULTS = {c.key: c.default for c in COMMANDS}
 
 # как называет клавиши Qt (QKeySequence.toString) → то, что понимает parse_hotkey
 _ALIASES = {"INS": "INSERT", "DEL": "DELETE", "PGUP": "PAGEUP", "PGDOWN": "PAGEDOWN", "PGDN": "PAGEDOWN",
-            "META": "WIN", "RETURN": "ENTER", "ESC": "ESCAPE", "BKSP": "BACKSPACE"}
+            "META": "WIN", "RETURN": "ENTER", "ESC": "ESCAPE", "BKSP": "BACKSPACE",
+            "PRINT": "PRINTSCREEN", "SCRLK": "SCROLLLOCK", "MIDDLE": "MOUSEMIDDLE", "MOUSE3": "MOUSEMIDDLE",
+            "XBUTTON1": "MOUSE4", "XBUTTON2": "MOUSE5"}
 _MOD_ORDER = ("CTRL", "ALT", "SHIFT", "WIN")
 _PRETTY = {"CTRL": "Ctrl", "ALT": "Alt", "SHIFT": "Shift", "WIN": "Win", "SPACE": "Space", "INSERT": "Insert",
            "DELETE": "Delete", "HOME": "Home", "END": "End", "PAGEUP": "PageUp", "PAGEDOWN": "PageDown",
            "UP": "Up", "DOWN": "Down", "LEFT": "Left", "RIGHT": "Right", "TAB": "Tab", "ENTER": "Enter",
-           "BACKSPACE": "Backspace", "ESCAPE": "Esc"}
+           "BACKSPACE": "Backspace", "ESCAPE": "Esc", "MOUSE4": "Mouse4", "MOUSE5": "Mouse5",
+           "MOUSEMIDDLE": "MouseMiddle", "PAUSE": "Pause", "SCROLLLOCK": "ScrollLock",
+           "PRINTSCREEN": "PrintScreen"}
 
 
 def _split(text: str) -> list[str]:
@@ -60,7 +64,23 @@ def normalize(text: str) -> str:
     if key not in _VK:
         raise ValueError(f"Клавиша {key.title()} не поддерживается")
     mods = [m for m in _MOD_ORDER if m in {"CTRL" if x == "CONTROL" else x for x in mods}]
-    return "+".join([_PRETTY[m] for m in mods] + [_PRETTY.get(key, key)])
+    return "+".join([_PRETTY[m] for m in mods] + [_PRETTY.get(key, "Num" + key[3:] if key.startswith("NUM") else key)])
+
+
+def has_mouse(text: str) -> bool:
+    return any(p in VK_MOUSE for p in _split(text))
+
+
+_MOUSE_NAMES = {"Mouse4": "Mouse4 (боковая «назад»)", "Mouse5": "Mouse5 (боковая «вперёд»)",
+                "MouseMiddle": "MouseMiddle (колёсико)"}
+
+
+def display(text: str) -> str:
+    """Как показывать сочетание в интерфейсе: у кнопок мыши добавляется пояснение."""
+    for name, shown in _MOUSE_NAMES.items():
+        if text.endswith(name):
+            return text[:-len(name)] + shown
+    return text
 
 
 def is_bare(text: str) -> bool:

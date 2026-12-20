@@ -1322,11 +1322,14 @@ class MainWindow(QMainWindow):
             self._hotkeys = HotkeyListener({c.hk_id: vals[c.key] for c in hkmod.COMMANDS}, self.hotkey_pressed.emit)
             failed = self._hotkeys.start()          # сигнал безопасно передаёт в поток GUI
             busy = set(self._hotkeys.failed_ids)
-            states = {c.key: ("busy" if c.hk_id in busy else "ok") for c in hkmod.COMMANDS}
+            polled = set(self._hotkeys.polled_ids)
+            states = {c.key: ("busy" if c.hk_id in busy else
+                              "shared" if c.hk_id in polled and not hkmod.has_mouse(vals[c.key]) else "ok")
+                      for c in hkmod.COMMANDS}
             if failed:
                 self.status.showMessage("Горячие клавиши заняты другой программой: " + ", ".join(failed), 10000)
         else:
-            states = {c.key: ("free" if probe_hotkey(vals[c.key]) else "busy") for c in hkmod.COMMANDS}
+            states = {c.key: ("free" if probe_hotkey(vals[c.key]) else "waiting") for c in hkmod.COMMANDS}
         self.hk_tab.set_registration(states)
 
     def _hk_focus_tick(self):
