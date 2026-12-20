@@ -1,0 +1,12 @@
+.venv/
+venv/
+build/
+build_next/
+dist/
+dist_next/
+__pycache__/
+*.pyc
+*.log
+*.exe
+*.7z
+debug.bat

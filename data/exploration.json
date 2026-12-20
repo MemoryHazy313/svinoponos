@@ -1,0 +1,345 @@
+{
+ "powerful-adversary": [
+  "perilous-personage",
+  12,
+  {
+   "Riverside": 1,
+   "Felix": 1,
+   "Meadow": 1,
+   "Bridgehead": 1,
+   "Boutique": 1,
+   "Sentinel": 1,
+   "Finance Quarter": 1,
+   "First Crown": 1,
+   "UMI Branch Quarter": 1,
+   "Central Toroid": 1,
+   "North Church Quarter": 1,
+   "South Church Quarter": 1
+  }
+ ],
+ "cognito-pin": [
+  "cognito-pin",
+  20,
+  {
+   "Riverside": 2,
+   "Felix": 2,
+   "Meadow": 1,
+   "Bridgehead": 2,
+   "Boutique": 1,
+   "Sentinel": 2,
+   "Finance Quarter": 2,
+   "First Crown": 1,
+   "UMI Branch Quarter": 1,
+   "Central Toroid": 2,
+   "North Church Quarter": 2,
+   "South Church Quarter": 2
+  }
+ ],
+ "contamination-clearance": [
+  "borough-blitz",
+  42,
+  {
+   "Riverside": 3,
+   "Felix": 4,
+   "Meadow": 7,
+   "Bridgehead": 2,
+   "Boutique": 1,
+   "Finance Quarter": 4,
+   "First Crown": 4,
+   "UMI Branch Quarter": 3,
+   "Central Toroid": 5,
+   "North Church Quarter": 6,
+   "South Church Quarter": 3
+  }
+ ],
+ "rescue-hostages": [
+  "borough-blitz",
+  5,
+  {
+   "Felix": 1,
+   "Bridgehead": 1,
+   "Boutique": 1,
+   "Finance Quarter": 2
+  }
+ ],
+ "corrupting-tide": [
+  "borough-blitz",
+  4,
+  {
+   "Sentinel": 1,
+   "Central Toroid": 1,
+   "North Church Quarter": 1,
+   "South Church Quarter": 1
+  }
+ ],
+ "wallborne-maze": [
+  "mini-enigma",
+  38,
+  {
+   "Riverside": 3,
+   "Felix": 5,
+   "Meadow": 2,
+   "Bridgehead": 3,
+   "Boutique": 2,
+   "Sentinel": 3,
+   "Finance Quarter": 2,
+   "First Crown": 2,
+   "UMI Branch Quarter": 3,
+   "Central Toroid": 7,
+   "North Church Quarter": 3,
+   "South Church Quarter": 3
+  }
+ ],
+ "grid-shutdown": [
+  "mini-enigma",
+  34,
+  {
+   "Riverside": 3,
+   "Felix": 4,
+   "Meadow": 3,
+   "Bridgehead": 2,
+   "Boutique": 2,
+   "Sentinel": 1,
+   "Finance Quarter": 4,
+   "First Crown": 3,
+   "UMI Branch Quarter": 2,
+   "Central Toroid": 5,
+   "North Church Quarter": 3,
+   "South Church Quarter": 2
+  }
+ ],
+ "challengers-lockbox": [
+  "mini-enigma",
+  30,
+  {
+   "Riverside": 1,
+   "Felix": 1,
+   "Meadow": 2,
+   "Bridgehead": 3,
+   "Boutique": 2,
+   "Sentinel": 2,
+   "Finance Quarter": 1,
+   "First Crown": 2,
+   "UMI Branch Quarter": 1,
+   "Central Toroid": 8,
+   "North Church Quarter": 4,
+   "South Church Quarter": 3
+  }
+ ],
+ "streetscape-recreation": [
+  "mini-enigma",
+  17,
+  {
+   "Riverside": 2,
+   "Felix": 1,
+   "Meadow": 2,
+   "Bridgehead": 2,
+   "Boutique": 2,
+   "Sentinel": 1,
+   "Finance Quarter": 1,
+   "First Crown": 1,
+   "UMI Branch Quarter": 2,
+   "Central Toroid": 2,
+   "North Church Quarter": 1
+  }
+ ],
+ "spinotrode-reactivation": [
+  "mini-enigma",
+  16,
+  {
+   "Boutique": 2,
+   "Sentinel": 1,
+   "Finance Quarter": 2,
+   "First Crown": 3,
+   "UMI Branch Quarter": 2,
+   "Central Toroid": 6
+  }
+ ],
+ "lighting-recalibration": [
+  "mini-enigma",
+  13,
+  {
+   "Riverside": 3,
+   "Felix": 4,
+   "Meadow": 4,
+   "Bridgehead": 2
+  }
+ ],
+ "ruins-restoration": [
+  "mini-enigma",
+  7,
+  {
+   "North Church Quarter": 4,
+   "South Church Quarter": 3
+  }
+ ],
+ "voltacell-containment": [
+  "casual-commissions",
+  12,
+  {
+   "Riverside": 1,
+   "Felix": 1,
+   "Meadow": 1,
+   "Bridgehead": 1,
+   "Boutique": 1,
+   "Sentinel": 1,
+   "Finance Quarter": 1,
+   "First Crown": 1,
+   "UMI Branch Quarter": 1,
+   "Central Toroid": 1,
+   "North Church Quarter": 1,
+   "South Church Quarter": 1
+  }
+ ],
+ "feline-breakout": [
+  "casual-commissions",
+  2,
+  {
+   "Riverside": 1,
+   "South Church Quarter": 1
+  }
+ ],
+ "basic-chest": [
+  "resource-recycle",
+  193,
+  {
+   "Riverside": 15,
+   "Felix": 12,
+   "Meadow": 18,
+   "Bridgehead": 10,
+   "Boutique": 9,
+   "Sentinel": 10,
+   "Finance Quarter": 6,
+   "First Crown": 12,
+   "UMI Branch Quarter": 13,
+   "Central Toroid": 35,
+   "North Church Quarter": 25,
+   "South Church Quarter": 28
+  }
+ ],
+ "fine-chest": [
+  "resource-recycle",
+  159,
+  {
+   "Riverside": 12,
+   "Felix": 12,
+   "Meadow": 12,
+   "Bridgehead": 11,
+   "Boutique": 10,
+   "Sentinel": 10,
+   "Finance Quarter": 11,
+   "First Crown": 23,
+   "UMI Branch Quarter": 9,
+   "Central Toroid": 31,
+   "North Church Quarter": 10,
+   "South Church Quarter": 8
+  }
+ ],
+ "postbox": [
+  "resource-recycle",
+  64,
+  {
+   "Riverside": 6,
+   "Felix": 7,
+   "Meadow": 5,
+   "Bridgehead": 6,
+   "Boutique": 3,
+   "Sentinel": 5,
+   "Finance Quarter": 4,
+   "First Crown": 5,
+   "UMI Branch Quarter": 3,
+   "Central Toroid": 7,
+   "North Church Quarter": 7,
+   "South Church Quarter": 6
+  }
+ ],
+ "luxury-chest": [
+  "resource-recycle",
+  34,
+  {
+   "Riverside": 2,
+   "Felix": 2,
+   "Meadow": 3,
+   "Bridgehead": 2,
+   "Boutique": 1,
+   "Sentinel": 1,
+   "Finance Quarter": 2,
+   "First Crown": 3,
+   "UMI Branch Quarter": 1,
+   "Central Toroid": 12,
+   "North Church Quarter": 3,
+   "South Church Quarter": 2
+  }
+ ],
+ "festive-chest": [
+  "resource-recycle",
+  30,
+  {
+   "Riverside": 2,
+   "Felix": 3,
+   "Meadow": 3,
+   "Bridgehead": 3,
+   "Boutique": 1,
+   "Sentinel": 2,
+   "Finance Quarter": 2,
+   "First Crown": 3,
+   "UMI Branch Quarter": 1,
+   "Central Toroid": 3,
+   "North Church Quarter": 3,
+   "South Church Quarter": 4
+  }
+ ],
+ "lost-package": [
+  "lost-package",
+  148,
+  {
+   "Riverside": 16,
+   "Felix": 15,
+   "Meadow": 11,
+   "Bridgehead": 8,
+   "Boutique": 10,
+   "Sentinel": 10,
+   "Finance Quarter": 10,
+   "First Crown": 10,
+   "UMI Branch Quarter": 10,
+   "Central Toroid": 18,
+   "North Church Quarter": 18,
+   "South Church Quarter": 12
+  }
+ ],
+ "streetside-gossip": [
+  "streetside-gossip",
+  129,
+  {}
+ ],
+ "joint-patrol": [
+  "crisis-resolved",
+  3,
+  {
+   "Felix": 1,
+   "Bridgehead": 1,
+   "South Church Quarter": 1
+  }
+ ],
+ "special-response": [
+  "crisis-resolved",
+  3,
+  {
+   "Meadow": 1,
+   "Finance Quarter": 1,
+   "UMI Branch Quarter": 1
+  }
+ ],
+ "collective-nightmares": [
+  "collective-nightmares",
+  6,
+  {
+   "Meadow": 1,
+   "Boutique": 1,
+   "Sentinel": 1,
+   "First Crown": 1,
+   "Central Toroid": 1,
+   "North Church Quarter": 1
+  }
+ ]
+}
