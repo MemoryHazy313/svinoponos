@@ -19,8 +19,14 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dy
 regex = "1.13.2"
 rfd = "0.18.0"
 ruzstd = "0.9.1"
+# обновление с GitHub Releases (только по согласию пользователя): HTTPS через rustls с ring (без
+# aws-lc: на Windows он требует CMake/NASM), сертификаты проверяет система (rustls-platform-verifier)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.10"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 brotli = "9.1.6"

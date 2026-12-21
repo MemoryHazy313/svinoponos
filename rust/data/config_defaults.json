@@ -199,5 +199,10 @@
  "ocr": {
   "engine": "rapidocr",
   "uid_confirmations": 2
+ },
+ "updates": {
+  "check": null,
+  "skipped": "",
+  "last_check": 0
  }
 }

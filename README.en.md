@@ -18,7 +18,7 @@ pop-ups. That is all it touches:
 - it never reads the game's memory or interferes with its process;
 - it never presses anything for you;
 - it never saves screen frames — they stay in memory only;
-- it never goes online by itself.
+- it only goes online to check for updates, and only if you allow it (see "Updates").
 
 This is an unofficial fan project. The game and everything related to it belong to its developers, so please
 read the game's rules yourself.
@@ -66,6 +66,25 @@ The interface language — English or Russian — is switched in "⋯" → "Lang
 
 Tip: don't share your profiles or screenshots where your UID is visible.
 
+## Updates
+
+Checking for updates is the only reason the app ever goes online, and it stays off until you allow it. On the
+first start the app asks: "Check for updates on GitHub?".
+
+- **If you allow it**, at startup and no more than once a day the app makes one request to `api.github.com`
+  (the latest release of this repository). The request says nothing about you: only the app version in the
+  `User-Agent` header.
+- **If a new version is out**, a window shows its notes with "Update", "Later" and "Skip this version". Nothing
+  is downloaded until you press "Update".
+- **"Update"** downloads the release archive and its checksum file from `github.com` (GitHub serves files from
+  its `*.githubusercontent.com` servers) into the `update` folder next to the app, verifies the SHA-256,
+  replaces the program files and restarts. The `data` and `profiles` folders are left alone; in `models` only
+  the files that came in the archive are replaced. If anything fails halfway, the old files are put back.
+- **To turn it off**: "⋯" → "Check for updates at startup". "Check for updates now" is there too and works
+  even with automatic checks off, because you press it yourself.
+
+The choice is stored in `config.json` under `updates`: `"check": true` / `false` (`null` means not asked yet).
+
 ## Where the points come from
 
 The points are gathered from open community maps:
@@ -84,11 +103,17 @@ The source code lives in the `rust` folder. You need Rust: `winget install -e --
 
 1. Take the models from the release archive and put them into `rust\models`, and put `onnxruntime.dll` and
    `onnxruntime_providers_shared.dll` into `rust\ort`.
-2. Run `build_rust.bat`: it builds the app, runs the tests and puts everything into `rust_bin`. The report goes
-   to `rust_build_log.txt`.
+2. Run `build_rust.bat`: it builds the app, runs the tests, puts everything into `rust_bin` and packs the
+   release archive into `dist\SvinoPonos-<version>-windows-x64.zip`. The report goes to `rust_build_log.txt`.
 3. `ui.bat` starts the window; `live.bat` checks screen reading in the game without writing to your log.
 
 Tests also run on Linux: `cd rust && cargo test --release`.
+
+**Publishing a release.** Next to the archive `build_rust.bat` writes `SvinoPonos-<version>-windows-x64.zip.sha256`
+(a "hash  file_name" line). Attach **both files** to the GitHub release: without the `.sha256` the app will not
+install the update by itself and will offer a manual download instead. The release tag is `v<version>` (as in
+`rust/Cargo.toml`) and the archive name must end with `windows-x64.zip`. README.txt and component licenses for
+the archive can be put into `rust\release\*.txt`; they are packed into the archive.
 
 Where to start reading the code:
 
@@ -97,6 +122,7 @@ Where to start reading the code:
 - `rust/src/worker.rs`, `collect.rs` — background screen reading and auto-marking;
 - `rust/src/navigation.rs`, `planner.rs` — target choice and route order;
 - `rust/src/importer.rs`, `browser_cache.rs` — merging databases and reading the browser cache;
+- `rust/src/updater.rs` — updates from GitHub Releases;
 - `rust/src/ui/` — the window, the map and the in-game overlays.
 
 ## License

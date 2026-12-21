@@ -159,6 +159,8 @@ impl App {
             self.wizard = Some(0);
         }
         ui.separator();
+        self.updates_menu(ui);
+        ui.separator();
         ui.menu_button("Language / Язык", |ui| {
             for (code, label) in i18n::LANGS {
                 if ui.selectable_label(i18n::lang() == code, label).clicked() {
