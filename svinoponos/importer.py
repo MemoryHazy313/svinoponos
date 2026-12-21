@@ -41,9 +41,16 @@ from datetime import datetime
 from pathlib import Path
 
 USER_AGENT = "SvinoPonos-import/0.2 (manual run)"
-MATCH_RADIUS = 3.0
-# сейфы и загадки стоят редко, а у разных сайтов их точки расходятся до ~6 ед. — для них радиус шире
-GROUP_RADIUS = {"puzzle": 8.0, "commission": 8.0}
+MATCH_RADIUS = 8.0
+# Насколько точки одного объекта у разных источников расходятся (сверено со счётчиками
+# silverpalace.life/database/exploration, см. docs/duplicates_report.md). Прежние 3 ед. (8 для загадок)
+# были слишком малы: трекерная и сайтовая точка одного задания/сундука расходились на 3–16 ед.
+# и добавлялись дважды. Те же числа — в rust/src/markers.rs dup_radius().
+TYPE_RADIUS = {5: 16.0, 7: 16.0, 8: 16.0, 9: 16.0, 10: 16.0, 12: 16.0, 14: 16.0, 15: 16.0, 19: 16.0,
+               49: 16.0, 50: 16.0, 51: 16.0, 53: 16.0, 103: 16.0, 17: 12.0, 48: 8.0}
+GROUP_RADIUS = {"puzzle": 16.0, "commission": 16.0}
+SAME_SPOT = 1.0   # сундук того же типа ближе этого — та же точка (у сайтов бывает два id на один сундук)
+CHEST_TYPES = {1, 2, 3, 4, 16}
 MAP_W, MAP_H = 6144, 4096
 
 FIELDS = ["id", "x", "y", "z", "zone", "type_id", "type_ru", "status", "hint", "note", "type_en", "layer",
@@ -435,10 +442,75 @@ def apply_codes(rows: list[dict], codes: dict[str, list]) -> list[str]:
 
 # ====================================================================== сведение
 
+def match_radius(type_id: int, group: str) -> float:
+    return TYPE_RADIUS.get(type_id, GROUP_RADIUS.get(group, MATCH_RADIUS))
+
+
+def assign_pairs(cand: list[tuple[float, int, int]], limit: int = 200_000) -> list[tuple[int, int]]:
+    """Пары (точка, запись) один-к-одному: в каждой связной группе — больше пар, при равенстве — меньше
+    сумма расстояний. Жадный выбор ближайшей пары ошибается на рядах соседей: 106012 «забирал» #2843,
+    и для #2844 пары не оставалось. Группы в базе маленькие; слишком большие — жадно по расстоянию."""
+    parent: dict = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for _, i, rid in cand:
+        a, b = find(("p", i)), find(("r", rid))
+        if a != b:
+            parent[b] = a
+    groups: dict = defaultdict(list)
+    for e in sorted(cand):
+        groups[find(("p", e[1]))].append(e)
+    out = []
+    for es in groups.values():
+        pts_ = sorted({e[1] for e in es})
+        combos = math.prod(1 + sum(1 for e in es if e[1] == i) for i in pts_)
+        if combos > limit:
+            used_p, used_r = set(), set()
+            for _, i, rid in es:
+                if i not in used_p and rid not in used_r:
+                    used_p.add(i), used_r.add(rid), out.append((i, rid))
+            continue
+        best = [0, 0.0, []]
+
+        def go(k, used, cost, cur):
+            if k == len(pts_):
+                if len(cur) > best[0] or (len(cur) == best[0] and cost < best[1] - 1e-9):
+                    best[:] = [len(cur), cost, list(cur)]
+                return
+            for d, i, rid in es:
+                if i == pts_[k] and rid not in used:
+                    go(k + 1, used | {rid}, cost + d, cur + [(i, rid)])
+            go(k + 1, used, cost, cur)
+
+        go(0, frozenset(), 0.0, [])
+        out += best[2]
+    return out
+
+
 def merge(rows: list[dict], pts: list[dict]) -> dict:
+    """Сведение точек источников с базой.
+
+    Порядок: источники по очереди (silverpalace.gg, tracker, wiki). Внутри источника:
+      1) явная ссылка (номер трекера) или уже сохранённый id этого источника;
+      2) копия точки трекера у вики (6000000000000+N), которой нет в базе, но на том же месте есть обычная
+         точка вики того же вида, — пропускается (вики перечисляет такой сундук дважды, на двух этажах);
+      3) по расстоянию — ОДИН-К-ОДНОМУ (assign_pairs: больше пар, затем меньше сумма расстояний; раньше брался
+         ближайший для точек в порядке id, и соседняя точка «отнимала» пару у своей); кандидаты — записи той же
+         группы типа, ещё не привязанные к этому источнику и без СВОЕГО id этого источника, радиус
+         match_radius(); слой не сравнивается (у silverpalace.gg его нет, а у вики этаж бывает неверным);
+      4) сундук того же типа ближе SAME_SPOT к уже привязанной записи — та же точка (второй id сайта);
+      5) остальное — новые записи.
+    """
     by_id = {int(r["id"]): r for r in rows}
     by_src_id = {("silverpalace.gg", r["gg_id"]): r for r in rows if r.get("gg_id")}
     by_src_id.update({("wiki", r["wiki_id"]): r for r in rows if r.get("wiki_id")})
+    src_field = {"silverpalace.gg": "gg_id", "wiki": "wiki_id"}
     grid: dict[tuple, list[dict]] = defaultdict(list)
 
     def gkey(type_id: int) -> str:
@@ -447,6 +519,13 @@ def merge(rows: list[dict], pts: list[dict]) -> dict:
     def cell(x, y):
         return int(x // 16), int(y // 16)
 
+    def near(x, y, radius):
+        cx, cy = cell(x, y)
+        k = int(radius // 16) + 1
+        for dx in range(-k, k + 1):
+            for dy in range(-k, k + 1):
+                yield from grid.get((cx + dx, cy + dy), [])
+
     for r in rows:
         grid[cell(float(r["x"]), float(r["y"]))].append(r)
     claimed: dict[str, set[int]] = defaultdict(set)   # источник -> уже привязанные id базы
@@ -454,44 +533,30 @@ def merge(rows: list[dict], pts: list[dict]) -> dict:
     stats = Counter()
     added = []
 
-    for p in sorted(pts, key=lambda p: (p["source"], p["sid"])):
+    def attach(base, p):
         src = p["source"]
-        base = None
-        if p["link_id"] is not None and p["link_id"] in by_id:
-            base = by_id[p["link_id"]]
-        if base is None:
-            base = by_src_id.get((src, p["sid"]))
-        if base is None:
-            best, best_d = None, GROUP_RADIUS.get(gkey(p["type_id"]), MATCH_RADIUS)
-            cx, cy = cell(p["x"], p["y"])
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for r in grid.get((cx + dx, cy + dy), []):
-                        if int(r["id"]) in claimed[src] or gkey(int(r["type_id"])) != gkey(p["type_id"]):
-                            continue
-                        d = math.hypot(float(r["x"]) - p["x"], float(r["y"]) - p["y"])
-                        if d <= best_d:
-                            best, best_d = r, d
-            base = best
-        if base is not None:
-            claimed[src].add(int(base["id"]))
-            srcs = [s for s in base["sources"].split(";") if s]
-            if src not in srcs:
-                base["sources"] = ";".join(srcs + [src])
-            if src == "silverpalace.gg":
-                base["gg_id"] = p["sid"]
-                base["street"] = base["street"] or p["street"]
-            elif src == "wiki":
-                base["wiki_id"] = p["sid"]
-                if p["layer"] == "sewer" and base["layer"] != "sewer":
-                    stats["wiki: слой исправлен на канализацию"] += 1
-                    base["layer"] = "sewer"
-            elif src == "tracker" and p["status"] and p["status"] != base["status"]:
-                stats[f"tracker: статус {base['status'] or '—'} → {p['status']}"] += 1
-                base["status"] = p["status"]
-            stats[f"{src}: совпало"] += 1
-            continue
-        # новая точка
+        claimed[src].add(int(base["id"]))
+        srcs = [s for s in base["sources"].split(";") if s]
+        if src not in srcs:
+            base["sources"] = ";".join(srcs + [src])
+        if src == "silverpalace.gg":
+            base["gg_id"] = base["gg_id"] or p["sid"]
+            base["street"] = base["street"] or p["street"]
+            by_src_id[(src, p["sid"])] = base
+        elif src == "wiki":
+            base["wiki_id"] = base["wiki_id"] or p["sid"]
+            by_src_id[(src, p["sid"])] = base
+            if p["layer"] == "sewer" and base["layer"] != "sewer":
+                stats["wiki: слой исправлен на канализацию"] += 1
+                base["layer"] = "sewer"
+        elif src == "tracker" and p["status"] and p["status"] != base["status"]:
+            stats[f"tracker: статус {base['status'] or '—'} → {p['status']}"] += 1
+            base["status"] = p["status"]
+        stats[f"{src}: совпало"] += 1
+
+    def add_new(p):
+        nonlocal next_id
+        src = p["source"]
         if src == "tracker":
             new_id = int(p["sid"])
         else:
@@ -513,6 +578,63 @@ def merge(rows: list[dict], pts: list[dict]) -> dict:
         claimed[src].add(new_id)
         added.append(row)
         stats[f"{src}: добавлено"] += 1
+
+    by_source: dict[str, list[dict]] = defaultdict(list)
+    for p in pts:
+        by_source[p["source"]].append(p)
+    for src in sorted(by_source):
+        todo = []
+        own = by_source[src]
+        for p in sorted(own, key=lambda p: p["sid"]):
+            base = None
+            if p["link_id"] is not None and p["link_id"] in by_id:
+                base = by_id[p["link_id"]]
+            if base is None:
+                base = by_src_id.get((src, p["sid"]))
+            if base is not None:
+                attach(base, p)
+                continue
+            if src == "wiki" and p["link_id"] is not None and any(
+                    q is not p and q["link_id"] is None and gkey(q["type_id"]) == gkey(p["type_id"])
+                    and math.hypot(q["x"] - p["x"], q["y"] - p["y"]) <= SAME_SPOT for q in own):
+                stats["wiki: копия точки трекера на том же месте, пропущена"] += 1
+                continue
+            todo.append(p)
+        # по расстоянию, один-к-одному
+        field = src_field.get(src)
+        cand = []
+        for i, p in enumerate(todo):
+            radius = match_radius(p["type_id"], gkey(p["type_id"]))
+            for r in near(p["x"], p["y"], radius):
+                if int(r["id"]) in claimed[src] or gkey(int(r["type_id"])) != gkey(p["type_id"]):
+                    continue
+                if field and r.get(field):        # у записи уже есть другая точка этого источника
+                    continue
+                d = math.hypot(float(r["x"]) - p["x"], float(r["y"]) - p["y"])
+                if d <= radius:
+                    cand.append((d, i, int(r["id"])))
+        done: dict[int, dict] = {}
+        for i, rid in assign_pairs(cand):
+            done[i] = by_id[rid]
+            attach(by_id[rid], todo[i])
+        for i, p in enumerate(todo):
+            if i in done:
+                continue
+            same = None
+            if p["type_id"] in CHEST_TYPES:
+                for r in near(p["x"], p["y"], SAME_SPOT):
+                    if (int(r["type_id"]) == p["type_id"] and r["layer"] == p["layer"]
+                            and math.hypot(float(r["x"]) - p["x"], float(r["y"]) - p["y"]) <= SAME_SPOT):
+                        same = r
+                        break
+            if same is not None:
+                stats[f"{src}: второй id сундука на том же месте"] += 1
+                srcs = [s for s in same["sources"].split(";") if s]
+                if src not in srcs:
+                    same["sources"] = ";".join(srcs + [src])
+                by_src_id[(src, p["sid"])] = same
+                continue
+            add_new(p)
     return {"stats": stats, "added": added}
 
 

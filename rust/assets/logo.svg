@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SvinoPonos: логотип — голова свинки анфас. Нарисован с нуля; та же геометрия в rust/src/ui/logo.rs. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <g stroke="#b83a62" stroke-width="10" stroke-linejoin="round">
+    <!-- уши -->
+    <polygon points="38,112 26,34 106,54" fill="#ff8fab"/>
+    <polygon points="218,112 230,34 150,54" fill="#ff8fab"/>
+  </g>
+  <polygon points="54,96 44,54 88,64" fill="#f0628a"/>
+  <polygon points="202,96 212,54 168,64" fill="#f0628a"/>
+  <!-- голова -->
+  <ellipse cx="128" cy="146" rx="102" ry="88" fill="#ff8fab" stroke="#b83a62" stroke-width="10"/>
+  <!-- щёки -->
+  <ellipse cx="60" cy="170" rx="17" ry="11" fill="#ff7499"/>
+  <ellipse cx="196" cy="170" rx="17" ry="11" fill="#ff7499"/>
+  <!-- глаза -->
+  <ellipse cx="86" cy="126" rx="12" ry="15" fill="#2a1019"/>
+  <ellipse cx="170" cy="126" rx="12" ry="15" fill="#2a1019"/>
+  <circle cx="90" cy="120" r="4.5" fill="#ffffff"/>
+  <circle cx="174" cy="120" r="4.5" fill="#ffffff"/>
+  <!-- пятачок -->
+  <ellipse cx="128" cy="176" rx="52" ry="37" fill="#ffc2d1" stroke="#b83a62" stroke-width="7"/>
+  <ellipse cx="109" cy="176" rx="9" ry="14" fill="#8f2a46"/>
+  <ellipse cx="147" cy="176" rx="9" ry="14" fill="#8f2a46"/>
+</svg>

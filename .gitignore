@@ -10,3 +10,9 @@ __pycache__/
 *.exe
 *.7z
 debug.bat
+rust/target/
+svinoponos-core.exe
+rust_build_log.txt
+rust_bin/
+rust_ui_shot.png
+rust/models/*.onnx

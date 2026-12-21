@@ -1,0 +1,125 @@
+{
+ "type_ru": {
+  "Treasure": "Сундук",
+  "Basic Chest": "Обычный сундук",
+  "Fine Chest": "Изысканный сундук",
+  "Luxury Chest": "Великолепный сундук",
+  "Challenger's Lockbox": "Сейф-головоломка",
+  "Puzzles (Mini Enigma)": "Мини-загадка",
+  "Wallborne Maze": "Настенный лабиринт",
+  "Lighting Recalibration": "Настройка освещения",
+  "Streetscape Recreation": "Воссоздание улиц",
+  "Grid Shutdown": "Отключение энергосети",
+  "Contamination Clearance": "Зачистка заражённой области",
+  "Rescue Hostages": "Спасение заложников",
+  "Powerful Adversary": "Грозный противник",
+  "Festive Chests": "Праздничный сундук",
+  "Lost Packages": "Потерянная посылка",
+  "Postbox": "Почтовый ящик",
+  "Voltacell Containment": "Поимка энергоклетки",
+  "Documents & Notes": "Документы и записки",
+  "Pictures": "Картины",
+  "City Errands": "Обычные поручения",
+  "Spinotrode Reactivation": "Перезапуск спинотрода",
+  "Joint Patrol": "Совместный патруль",
+  "Collective Nightmares": "Всеобщий кошмар",
+  "Corrupting Tide": "Волна скверны",
+  "Ruins Restoration": "Восстановление руин",
+  "Mislocked Electric Gate Override": "Электрический затвор",
+  "Old Tales": "Старые истории",
+  "Untold Cases": "Нераскрытые дела",
+  "Evidence": "Улики",
+  "Cognito Pin": "Аднотация",
+  "Streetside Gossip": "Уличные слухи",
+  "Special Response": "Особые меры",
+  "Feline Breakout": "Кошачий побег",
+  "Royal Equestrian Tournament": "Королевский турнир",
+  "Shops": "Магазин",
+  "Auto Vendor": "Автомат",
+  "Sewer Entrance/Exit": "Вход в канализацию"
+ },
+ "district_en_ru": {
+  "Riverside": "Риверсайд",
+  "Felix": "Феликс",
+  "Meadow": "Мэдоу",
+  "Bridgehead": "Бриджхед",
+  "Boutique": "Модный квартал",
+  "Sentinel": "Дозорный квартал",
+  "Finance Quarter": "Финансовый квартал",
+  "First Crown": "Первая Корона",
+  "UMI Branch Quarter": "Квартал филиала ЕДК",
+  "Central Toroid": "Центральный тороид",
+  "North Church Quarter": "Северный церковный квартал",
+  "South Church Quarter": "Южный церковный квартал"
+ },
+ "csv_district_en": {
+  "Набережная": "Riverside",
+  "Феликс": "Felix",
+  "Луг": "Meadow",
+  "Мостовой форпост": "Bridgehead",
+  "Бутик": "Boutique",
+  "Страж": "Sentinel",
+  "Финансовый квартал": "Finance Quarter",
+  "Первая корона": "First Crown",
+  "Квартал филиала UMI": "UMI Branch Quarter",
+  "Центральный тороид": "Central Toroid",
+  "Центральное кольцо": "Central Toroid",
+  "Северный церковный квартал": "North Church Quarter",
+  "Северный церковный": "North Church Quarter",
+  "Южный церковный квартал": "South Church Quarter",
+  "Южный церковный": "South Church Quarter",
+  "Филиал UMI": "UMI Branch Quarter"
+ },
+ "groups": {
+  "chest": [
+   1,
+   2,
+   3,
+   4,
+   16
+  ],
+  "safe": [
+   5
+  ],
+  "puzzle": [
+   6,
+   7,
+   8,
+   9,
+   10,
+   19,
+   48,
+   53
+  ],
+  "combat": [
+   12,
+   14,
+   15,
+   49,
+   50,
+   51
+  ],
+  "mail": [
+   17,
+   18
+  ],
+  "lore": [
+   21,
+   22,
+   26,
+   60,
+   61,
+   64
+  ],
+  "other": []
+ },
+ "group_ru": {
+  "chest": "Сундуки",
+  "safe": "Сейфы",
+  "puzzle": "Загадки",
+  "combat": "Бои",
+  "mail": "Посылки и почта",
+  "lore": "Документы и поручения",
+  "other": "Прочее"
+ }
+}
