@@ -26,7 +26,7 @@ fn locate(file: &str, lookup: bool) -> Option<(f64, f64, f64)> {
     let s = (shot.w as f64 / 1920.0).min(shot.h as f64 / 1080.0);
     let (x, y, w, h) = reg.scaled(0, 0, shot.w as i64, shot.h as i64);
     let crop = shot.crop(x as usize, y as usize, (x + w) as usize, (y + h) as usize);
-    let mut loc = Locator::new(Reference::load(&root().join("data").join("map")).unwrap(), Geometry { radius: gr as f32, ..Default::default() });
+    let mut loc = Locator::new(Reference::load(&root().join("rust").join("data").join("bundled").join("map")).unwrap(), Geometry { radius: gr as f32, ..Default::default() });
     let r = loc.locate(&crop, gx as f32, gy as f32, s as f32, None);
     let p1 = r.pose.expect("позиция найдена");
     if lookup {
@@ -80,7 +80,7 @@ fn tracking_finds_hard_frame() {
     }
     let cfg = Config::open(std::env::temp_dir().join(format!("svp-trk-{}.json", std::process::id())));
     let (reg, gx, gy, gr) = cfg.minimap_capture();
-    let mut loc = Locator::new(Reference::load(&root().join("data").join("map")).unwrap(), Geometry { radius: gr as f32, ..Default::default() });
+    let mut loc = Locator::new(Reference::load(&root().join("rust").join("data").join("bundled").join("map")).unwrap(), Geometry { radius: gr as f32, ..Default::default() });
     let mut last = None;
     for p in [a, b] {
         let shot = Frame::load(&p).unwrap();
@@ -100,7 +100,7 @@ fn no_minimap_no_position() {
     }
     let shot = Frame::load(&p).unwrap();
     let crop = shot.crop(900, 400, 1084, 584); // середина экрана, мини-карты там нет
-    let mut loc = Locator::new(Reference::load(&root().join("data").join("map")).unwrap(), Geometry::default());
+    let mut loc = Locator::new(Reference::load(&root().join("rust").join("data").join("bundled").join("map")).unwrap(), Geometry::default());
     let r = loc.locate(&crop, 92.0, 92.0, 1.0, None);
     assert!(r.pose.is_none() && !r.ring_visible, "{:?}", r.status);
 }
@@ -158,7 +158,7 @@ fn ambiguous_minimap_gives_no_position() {
     if files.iter().any(|p| !p.is_file()) {
         return;
     }
-    let reference = Reference::load(&root().join("data").join("map")).unwrap();
+    let reference = Reference::load(&root().join("rust").join("data").join("bundled").join("map")).unwrap();
     let mut loc = Locator::new(reference, Geometry::default());
     for p in &files {
         let (crop, gx, gy, gr) = crop_of(p);
@@ -191,7 +191,7 @@ fn fullmap_screen_gives_position() {
     if cases.iter().any(|(f, _)| !dir.join(format!("{f}_m65650.jpg")).is_file()) {
         return;
     }
-    let reference = Reference::load(&root().join("data").join("map")).unwrap();
+    let reference = Reference::load(&root().join("rust").join("data").join("bundled").join("map")).unwrap();
     for (f, want) in cases {
         let shot = Frame::load(&dir.join(format!("{f}_m65650.jpg"))).unwrap();
         let fix = svinoponos::fullmap::locate(&reference, &shot).filter(|r| r.accepted());

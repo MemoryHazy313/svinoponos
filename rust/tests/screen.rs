@@ -127,7 +127,7 @@ fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
 fn decide_at(x: f64, y: f64, lines: &[String]) -> svinoponos::autocollect::Decision {
     use svinoponos::autocollect::{AutoCollector, Context};
     use svinoponos::navigation::PlayerPose;
-    let (ms, _) = svinoponos::markers::load_markers(&root().join("data").join("markers_merged.csv")).unwrap();
+    let (ms, _) = svinoponos::markers::load_markers(&root().join("rust").join("data").join("bundled").join("markers_merged.csv")).unwrap();
     let cfg = svinoponos::config::defaults();
     let st = |_id: i64| "remaining".to_string();
     let mut pose = PlayerPose::at(x, y);

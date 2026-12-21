@@ -285,7 +285,7 @@ fn prune_surplus_prefers_trusted_and_close() {
 #[test]
 fn quota_active_drops_points_the_game_does_not_ask_for() {
     home();
-    let (ms, _) = markers::load_markers(&root().join("data").join("markers_merged.csv")).unwrap();
+    let (ms, _) = markers::load_markers(&root().join("rust").join("data").join("bundled").join("markers_merged.csv")).unwrap();
     let f = Filter {
         types: Types::Only(config::FULL_TYPES.into_iter().collect()),
         statuses: Some(["verified", "community", "waiting", "site"].map(String::from).into()),
@@ -358,7 +358,7 @@ fn dedupe_rules() {
 
 #[test]
 fn dedupe_real_base() {
-    let (raw, _) = markers::load_markers_raw(&root().join("data").join("markers_merged.csv")).unwrap();
+    let (raw, _) = markers::load_markers_raw(&root().join("rust").join("data").join("bundled").join("markers_merged.csv")).unwrap();
     let (ms, pairs) = markers::dedupe(raw);
     let al = markers::alias_map(&pairs);
     // 92 пары «трекер + сайты» и 3 «на одном месте»: 1568 -> 1473 записи
@@ -421,4 +421,19 @@ fn arrow_look_config_roundtrip_and_legacy() {
     assert_eq!(back.color, egui::Color32::from_rgb(80, 220, 140));
     assert!((back.scale - 1.5).abs() < 1e-6 && (back.pos.1 - 0.36).abs() < 1e-6);
     assert_eq!(cfg["color"], "#50dc8c");
+}
+
+#[test]
+fn bundled_data_unpacks_on_a_new_computer() {
+    // пустая папка приложения (как на новом компьютере): точки и карта берутся из exe
+    let home = home();
+    let _ = std::fs::remove_file(home.join("markers_merged.csv"));
+    let _ = std::fs::remove_dir_all(home.join("map"));
+    let done = svinoponos::paths::ensure_bundled_data();
+    assert!(home.join("markers_merged.csv").is_file(), "{done:?}");
+    assert_eq!(std::fs::read_dir(home.join("map")).unwrap().count(), 24);
+    let (m, _) = svinoponos::markers::load_markers(&home.join("markers_merged.csv")).unwrap();
+    assert!(m.len() > 1200, "{}", m.len());
+    // второй запуск ничего не перезаписывает
+    assert!(svinoponos::paths::ensure_bundled_data().is_empty());
 }

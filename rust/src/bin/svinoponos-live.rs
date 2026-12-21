@@ -27,6 +27,7 @@ fn main() {
     let cfg = Config::open_default();
     say(&format!("SvinoPonos RUST — проверка в игре ({})", if write { "отметки пишутся в профиль" } else { "только наблюдение" }));
 
+    let _ = paths::ensure_bundled_data();
     let Some(csv) = paths::find_data_file("markers_merged.csv") else {
         say("[FAIL] не найдена база точек markers_merged.csv");
         return;
