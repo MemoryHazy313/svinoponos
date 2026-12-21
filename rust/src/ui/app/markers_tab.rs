@@ -13,6 +13,14 @@ use crate::marks_import::{self, MatchResult};
 use crate::markers;
 use crate::paths;
 use crate::ui::markerstyle::{self, GROUPS};
+
+/// Сайты карт, из кэша которых обновляется база: (имя источника в отчёте, страница, что с него берётся).
+/// silverpalace.gg сюда больше не входит: уже сведённые с него данные в базе остаются.
+const MAP_SITES: [(&str, &str, &str, &str); 3] = [
+    ("silverpalacetracker.com", "silverpalacetracker.com", "точки и сундуки (основная база)", "points and chests (the main database)"),
+    ("silverpalacegame.wiki", "silverpalacegame.wiki/tools/interactive-map", "этажи канализации и точки", "sewer floors and points"),
+    ("silverpalace.life", "silverpalace.life/database/exploration", "коды сейфов и таблица исследования", "safe codes and the exploration table"),
+];
 use crate::ui::theme::{self, Kind, color, font, icon, space};
 use crate::importer;
 use crate::i18n;
@@ -205,9 +213,11 @@ impl App {
                     let n = rep.points.get(&f.source).map(|n| tf!(", точек {n}", ", {n} points")).unwrap_or_default();
                     lines.push(tf!("  • {} — {}, {}{n}", "  • {}: {}, {}{n}", f.source, f.browser, when.format("%Y-%m-%d %H:%M")));
                 }
-                for site in ["silverpalace.gg", "silverpalacegame.wiki", "silverpalace.life", "silverpalacetracker.com"] {
+                // чего не хватает и что из-за этого не обновилось
+                for (site, page, lost_ru, lost_en) in MAP_SITES {
                     if !rep.sources.iter().any(|f| f.source == site) {
-                        lines.push(tf!("  • {site} — нет в кэше", "  • {site}: not in the cache"));
+                        lines.push(tf!("  • {site} — нет в кэше: {lost_ru} не обновлены. Откройте {page} и повторите",
+                                       "  • {site}: not in the cache, so {lost_en} were not updated. Open {page} and try again"));
                     }
                 }
                 lines.push(tf!("Совпало с базой: {}, добавлено: {}, изменено записей: {}",
@@ -290,17 +300,25 @@ impl App {
                     theme::dialog_title(ui, icon::CLOUD_ARROW_DOWN, t!("Обновить точки из кэша браузеров?", "Update points from browser cache?"), color::ACTION_TEXT);
                     ui.add(egui::Label::new(t!(
                         "Программа ничего не скачивает. Она читает только сохранённые в ваших браузерах (Chrome, Edge, \
-                         Яндекс, Opera, Brave, Vivaldi, Firefox) страницы silverpalace.gg, вики (silverpalacegame.wiki), \
-                         silverpalace.life и silverpalacetracker — остальной кэш не открывается.",
-                        "Nothing is downloaded. The app reads only the pages of silverpalace.gg, the wiki \
-                         (silverpalacegame.wiki), silverpalace.life and silverpalacetracker that your browsers (Chrome, Edge, \
+                         Яндекс, Opera, Brave, Vivaldi, Firefox) страницы silverpalacetracker, вики (silverpalacegame.wiki) \
+                         и silverpalace.life — остальной кэш не открывается.",
+                        "Nothing is downloaded. The app reads only the pages of silverpalacetracker, the wiki \
+                         (silverpalacegame.wiki) and silverpalace.life that your browsers (Chrome, Edge, \
                          Yandex, Opera, Brave, Vivaldi, Firefox) have already cached; the rest of the cache is not opened.")).wrap());
                     ui.add_space(space::XS);
+                    // напоминание: каждый сайт даёт своё, одного трекера мало
+                    ui.label(egui::RichText::new(t!("Перед обновлением откройте в браузере все три сайта:", "Before updating, open all three sites in a browser:")).strong());
+                    for (site, page, what_ru, what_en) in MAP_SITES {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.hyperlink_to(site, format!("https://{page}"));
+                            ui.label(theme::muted(tf!("— {what_ru}", "— {what_en}")));
+                        });
+                    }
+                    ui.add_space(space::XS);
                     ui.add(egui::Label::new(theme::muted(t!(
-                        "Если ничего не найдётся, откройте в браузере silverpalace.gg/map, silverpalacegame.wiki/tools/interactive-map \
-                         и silverpalace.life/database/exploration, дождитесь загрузки карты и повторите. Прежняя база сохранится в резервную копию.",
-                        "If nothing is found, open silverpalace.gg/map, silverpalacegame.wiki/tools/interactive-map and \
-                         silverpalace.life/database/exploration in a browser, wait for the map to load and try again. \
+                        "Дождитесь, пока карта на каждом сайте загрузится целиком, затем вернитесь сюда. \
+                         Прежняя база сохранится в резервную копию.",
+                        "Wait until the map on each site has fully loaded, then come back here. \
                          The previous database is kept as a backup."))).wrap());
                     ui.add_space(space::SM);
                     ui.horizontal(|ui| {

@@ -2,7 +2,8 @@
 //!
 //! Перенос `svinoponos/importer.py`. Программа сама в сеть не ходит: страницы и данные сайтов берутся
 //! из кэша браузеров (см. `browser_cache`), то есть пользователь должен был открыть их сам.
-//! * silverpalace.gg/map — точки зашиты в JS-чанк карты (`/_nuxt/*.js`); координаты сайта = наши + 2048.
+//! * silverpalace.gg/map — больше не читается (убран из источников); точки, gg_id и улицы, сведённые с него
+//!   раньше, остаются в базе. Разбор чанка `gg_points` (координаты сайта = наши + 2048) — только для проверок.
 //! * silverpalacegame.wiki/tools/interactive-map — `/data/map/city.json`: этажи (город + канализации),
 //!   точки [id, категория, nx, ny], координаты = (nx·6144, ny·4096). Номера 6000000000000+N = точка N трекера.
 //! * silverpalace.life/database/exploration — коды сейфов по районам (без координат) и таблица исследования.
@@ -56,7 +57,10 @@ pub const PAT_WIKI_JSON: &str = "silverpalacegame.wiki/data/map/city.json";
 pub const PAT_WIKI_JS: &str = "silverpalacegame.wiki/_astro/";
 pub const PAT_LIFE: &str = "silverpalace.life/database/exploration";
 pub const PAT_TRACKER: &str = "silverpalacetracker.com/api/map/silvernia/markers.json";
-pub const PATTERNS: [&str; 5] = [PAT_GG, PAT_WIKI_JSON, PAT_WIKI_JS, PAT_LIFE, PAT_TRACKER];
+/// silverpalace.gg больше не читается (владелец убрал его из источников): уже сведённые с него точки,
+/// gg_id и улицы в базе остаются, новых данных с него нет. Разбор чанка (`gg_points`) оставлен для
+/// проверок сведения на старых наборах данных.
+pub const PATTERNS: [&str; 4] = [PAT_WIKI_JSON, PAT_WIKI_JS, PAT_LIFE, PAT_TRACKER];
 
 /// Радиус сведения: по типу, иначе по группе, иначе MATCH_RADIUS (как TYPE_RADIUS / GROUP_RADIUS в Python).
 pub fn match_radius(type_id: i64, group: &str) -> f64 {
@@ -1440,12 +1444,7 @@ pub fn pick_sources(responses: &[CachedResponse]) -> Sources {
     let mut s = Sources::default();
     for r in responses {
         let m = |p: &str| browser_cache::url_matches(&r.url, &[p]);
-        if s.gg.is_none() && m(PAT_GG) {
-            let text = r.text();
-            if gg_is_bundle(&text) {
-                s.gg = Some((found("silverpalace.gg", r), text));
-            }
-        } else if s.wiki.is_none() && m(PAT_WIKI_JSON) {
+        if s.wiki.is_none() && m(PAT_WIKI_JSON) {
             if let Ok(v) = serde_json::from_slice::<Value>(&r.body) {
                 if v.get("floors").is_some_and(Value::is_array) {
                     s.wiki = Some((found("silverpalacegame.wiki", r), v));
@@ -1559,10 +1558,10 @@ pub fn update_with(base_csv: &Path, out_csv: &Path, opts: &Options) -> Result<Re
 pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts: &Options) -> Result<Report, String> {
     if src.is_empty() {
         return Err(crate::t!(
-            "В кэше браузеров нет данных сайтов карт. Откройте в браузере silverpalace.gg/map, \
+            "В кэше браузеров нет данных сайтов карт. Откройте в браузере silverpalacetracker.com, \
              silverpalacegame.wiki/tools/interactive-map и silverpalace.life/database/exploration, \
              дождитесь загрузки карты и повторите.",
-            "No map-site data was found in your browser caches. Open silverpalace.gg/map, \
+            "No map-site data was found in your browser caches. Open silverpalacetracker.com, \
              silverpalacegame.wiki/tools/interactive-map and silverpalace.life/database/exploration in a browser, \
              wait for the map to load and try again."
         )
@@ -1580,8 +1579,6 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
         rep.points.insert(f.source.clone(), got.len());
         rep.sources.push(f.clone());
         pts.extend(got);
-    } else {
-        lines.push("silverpalace.gg: нет в кэше (откройте silverpalace.gg/map в браузере)".into());
     }
     if let Some((f, data)) = &src.wiki {
         let cats: Vec<String> =
@@ -1866,16 +1863,22 @@ mod tests {
         ];
         let resp = find_in(&roots, &PATTERNS);
         assert!(resp.iter().all(|r| !r.url.contains("mail.example")));
-        let src = pick_sources(&resp);
-        assert_eq!(src.gg.as_ref().unwrap().0.url, "https://silverpalace.gg/_nuxt/Map.abc.js");
+        // silverpalace.gg убран из источников: его чанк лежит в кэше, но не читается
+        assert!(resp.iter().all(|r| !r.url.contains("silverpalace.gg")));
+        let mut src = pick_sources(&resp);
+        assert!(src.gg.is_none());
         assert_eq!(src.wiki.as_ref().unwrap().0.browser, "Firefox (x.default)");
         assert_eq!(src.wiki_cats.as_ref().unwrap().len(), WIKI_CATS.len());
         assert_eq!(src.life.as_ref().unwrap().0.browser, "Edge (Profile 1)");
         assert!(src.tracker.is_some());
         let out = tmp.path().join("out.csv");
         let rep = update_from_sources(&Path::new(FIX).join("base.csv"), &out, &src, &Options::default()).unwrap();
+        assert_eq!(rep.sources.len(), 3);
+        assert!(!rep.lines.iter().any(|l| l.contains("silverpalace.gg")), "{:#?}", rep.lines);
+        // остальные три сайта из кэша — те же данные, что в сверке с Python (там gg добавлен из фикстуры)
+        src.gg = Some((sf("silverpalace.gg"), gg));
+        update_from_sources(&Path::new(FIX).join("base.csv"), &out, &src, &Options::default()).unwrap();
         assert_same_csv(&out, "expected.csv");
-        assert_eq!(rep.sources.len(), 4);
     }
 
     #[test]
