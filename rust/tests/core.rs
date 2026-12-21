@@ -28,6 +28,18 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
 
+/// Старая выгрузка трекера markers_cleaned.csv (из версии на Python) в репозиторий не входит:
+/// положите её в корень проекта, чтобы проверки с ней шли. Без неё они пропускаются.
+fn cleaned() -> Option<PathBuf> {
+    let p = root().join("markers_cleaned.csv");
+    if p.is_file() {
+        Some(p)
+    } else {
+        eprintln!("пропущено: нет {} (старая выгрузка трекера, в репозиторий не входит)", p.display());
+        None
+    }
+}
+
 fn mk(id: i64, x: f64, y: f64) -> Marker {
     Marker::simple(id, x, y, 2, "surface", "verified", "Луг")
 }
@@ -192,7 +204,8 @@ fn hint_and_code() {
 
 #[test]
 fn real_base() {
-    let (ms, w) = markers::load_markers(&root().join("markers_cleaned.csv")).unwrap();
+    let Some(cleaned) = cleaned() else { return };
+    let (ms, w) = markers::load_markers(&cleaned).unwrap();
     assert!(ms.len() > 1000 && w.is_empty(), "{} {:?}", ms.len(), &w[..w.len().min(3)]);
     let f = Filter { types: Types::Only([1, 2, 3, 4, 16].into()), layer: Some("sewer".into()), ..Default::default() };
     let chests = markers::filter_markers(&ms, &f);
@@ -394,7 +407,8 @@ fn dedupe_real_base() {
     ch.sort();
     assert_eq!(ch, vec![(2843, "postponed".to_string()), (3717, "collected".to_string())]);
     // старая база без колонки sources не меняется
-    let (clean, w) = markers::load_markers_raw(&root().join("markers_cleaned.csv")).unwrap();
+    let Some(cleaned) = cleaned() else { return };
+    let (clean, w) = markers::load_markers_raw(&cleaned).unwrap();
     let n = clean.len();
     assert!(w.is_empty() && markers::dedupe(clean).1.is_empty() && n == 1034);
 }
