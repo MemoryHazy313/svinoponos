@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use crate::frame::{Frame, Gray};
-use crate::locator::{Reference, MAP_H, MAP_W};
+use crate::locator::Reference;
 
 /// Область экрана для сравнения (эталон 1920×1080): середина, без названия района, счётчиков,
 /// ползунка приближения, подсказок внизу и панели описания места справа (открывается с x≈1330).
@@ -244,7 +244,7 @@ fn locate_in(reference: &Reference, pyr: &ScreenPyr, t0: Instant) -> Option<Full
         .filter(|c| ((c.1 - b.1).powi(2) + (c.2 - b.2).powi(2)).sqrt() > SECOND_DIST)
         .map(|c| c.0)
         .fold(0.0, f32::max);
-    if !(0.0..=MAP_W as f32).contains(&b.1) || !(0.0..=MAP_H as f32).contains(&b.2) {
+    if !reference.contains(b.1, b.2) {
         return None;
     }
     Some(FullmapFix { x: b.1 as f64, y: b.2 as f64, scale: b.3, score: b.0, second, ms: t0.elapsed().as_secs_f64() * 1000.0 })

@@ -5,7 +5,8 @@
 //! * silverpalace.gg/map — больше не читается (убран из источников); точки, gg_id и улицы, сведённые с него
 //!   раньше, остаются в базе. Разбор чанка `gg_points` (координаты сайта = наши + 2048) — только для проверок.
 //! * silverpalacegame.wiki/tools/interactive-map — `/data/map/city.json`: этажи (город + канализации),
-//!   точки [id, категория, nx, ny], координаты = (nx·6144, ny·4096). Номера 6000000000000+N = точка N трекера.
+//!   точки [id, категория, nx, ny], координаты = (nx·ширина, ny·высота карты; сейчас 6144×4096, размер — из
+//!   тайлов, см. `maplayout`). Номера 6000000000000+N = точка N трекера.
 //! * silverpalace.life/database/exploration — коды сейфов по районам (без координат) и таблица исследования.
 //! * silverpalacetracker.com — robots.txt запрещает программам доступ к /api/, поэтому только то,
 //!   что уже лежит в кэше после просмотра в браузере, или файл, сохранённый пользователем.
@@ -35,6 +36,7 @@ pub const SAME_SPOT: f64 = 1.0;
 /// трекера перепутаны с соседним 2064). Только для трекера: у сайтов между собой такого не встречалось.
 pub const CHEST_FAR: f64 = 12.0;
 const CHEST_TYPES: [i64; 5] = [1, 2, 3, 4, 16];
+/// Размер карты, с которой программа вышла (вики задаёт точки в долях карты). Настоящий — `maplayout::current()`.
 pub const MAP_W: f64 = 6144.0;
 pub const MAP_H: f64 = 4096.0;
 pub const GG_OFFSET: f64 = 2048.0;
@@ -462,7 +464,9 @@ fn json_truthy(v: Option<&Value>) -> Option<&Value> {
     })
 }
 
-pub fn wiki_points(data: &Value, cats: &[String], items: bool, unknown: &mut Counter) -> Vec<Point> {
+/// Точки вики; `size` — ширина и высота карты в ед. карты (координаты вики — доли карты).
+pub fn wiki_points(data: &Value, cats: &[String], items: bool, size: (f64, f64), unknown: &mut Counter) -> Vec<Point> {
+    let (map_w, map_h) = size;
     let mut out = Vec::new();
     let floors = data.get("floors").and_then(Value::as_array).cloned().unwrap_or_default();
     for (fi, floor) in floors.iter().enumerate() {
@@ -484,7 +488,7 @@ pub fn wiki_points(data: &Value, cats: &[String], items: bool, unknown: &mut Cou
             }
             let pid_i = json_int(pid).unwrap_or(0);
             let link = (pid_i > TRACKER_ID_BASE).then(|| pid_i - TRACKER_ID_BASE);
-            if let Some(p) = point("wiki", json_py_str(pid), key, nx * MAP_W, ny * MAP_H, layer, "", "", "", link, None) {
+            if let Some(p) = point("wiki", json_py_str(pid), key, nx * map_w, ny * map_h, layer, "", "", "", link, None) {
                 out.push(p);
             }
         }
@@ -1483,6 +1487,35 @@ pub struct Options {
     /// записи базы с трекера, которых на трекере больше нет (или там под их номером другой тип),
     /// пометить статусом REMOVED_ON_TRACKER (записи не удаляются; по умолчанию — только список в отчёте)
     pub mark_removed_on_tracker: bool,
+    /// размер карты для точек вики (None — по тайлам карты программы)
+    pub map_size: Option<(f64, f64)>,
+}
+
+/// Сведения о карте из markers.json трекера (раздел `map`): размер, тайл, шаблон адреса тайлов с версией.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackerMap {
+    pub width: f64,
+    pub height: f64,
+    pub tile: usize,
+    /// например «/tiles/silvernia/{x}_{y}.webp?v=fd484710»
+    pub tiles: String,
+}
+
+impl TrackerMap {
+    /// Версия тайлов (параметр v= в адресе): меняется, когда сайт перерисовал карту.
+    pub fn version(&self) -> Option<&str> {
+        self.tiles.split_once("v=").map(|(_, v)| v.split('&').next().unwrap_or(v))
+    }
+}
+
+pub fn tracker_map(raw: &Value) -> Option<TrackerMap> {
+    let m = raw.get("map")?;
+    Some(TrackerMap {
+        width: m.get("width")?.as_f64()?,
+        height: m.get("height")?.as_f64()?,
+        tile: m.get("tileSize").and_then(Value::as_u64).unwrap_or(crate::maplayout::TILE as u64) as usize,
+        tiles: m.get("tiles").and_then(Value::as_str).unwrap_or_default().to_string(),
+    })
 }
 
 /// Запись базы от трекера, которой на трекере больше нет в прежнем виде.
@@ -1583,7 +1616,8 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
     if let Some((f, data)) = &src.wiki {
         let cats: Vec<String> =
             src.wiki_cats.clone().unwrap_or_else(|| WIKI_CATS.iter().map(|s| s.to_string()).collect());
-        let got = wiki_points(data, &cats, opts.items, &mut unknown);
+        let size = opts.map_size.unwrap_or_else(|| crate::maplayout::current().size_f64());
+        let got = wiki_points(data, &cats, opts.items, size, &mut unknown);
         lines.push(format!("silverpalacegame.wiki: {} точек, категорий {} ({})", got.len(), cats.len(), from(f)));
         rep.points.insert(f.source.clone(), got.len());
         rep.sources.push(f.clone());
@@ -2184,4 +2218,25 @@ mod tests {
         assert!(LiteralParser::new("{k:`a`,x:", 0).parse().is_err());
         assert_eq!(Js::Num(12345.0).py_str(), "12345.0");
     }
+
+    #[test]
+    fn tracker_map_section() {
+        let raw: Value = serde_json::from_str(&fix("tracker_2026-12.json")).unwrap();
+        let m = tracker_map(&raw).unwrap();
+        assert_eq!((m.width, m.height, m.tile), (MAP_W, MAP_H, 1024));
+        assert_eq!(m.version(), Some("fd484710"));
+        assert!(tracker_map(&serde_json::json!({"markers": []})).is_none());
+    }
+
+    #[test]
+    fn wiki_scales_with_map_size() {
+        let data = serde_json::json!({"floors": [[[5004, 7, 0.5, 0.25]]]});
+        let cats: Vec<String> = WIKI_CATS.iter().map(|s| s.to_string()).collect();
+        let pts = |size| wiki_points(&data, &cats, false, size, &mut Counter::new());
+        let (a, b) = (pts((MAP_W, MAP_H)), pts((MAP_W + 1024.0, MAP_H + 2048.0)));
+        assert_eq!((a.len(), b.len()), (1, 1), "категория 7 — из WIKI_CATS");
+        assert_eq!((a[0].x, a[0].y), (3072.0, 1024.0));
+        assert_eq!((b[0].x, b[0].y), (3584.0, 1536.0));
+    }
+
 }

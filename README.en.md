@@ -40,7 +40,7 @@ folder next to `svinoponos.exe`, where your settings and progress logs live too.
 ### Where the data lives
 
 Everything the app keeps is in the `data` folder next to the exe (next to `models`): `config.json` — settings,
-`markers_merged.csv` — the markers database, `map` — map tiles, `profiles` — your progress logs and their
+`markers_merged.csv` — the markers database, `map` — map tiles (the app takes the map size from them, so the map can grow in any direction), `profiles` — your progress logs and their
 backups, plus `exploration.json`, `merge_report.txt` and the app log. You can open and edit these files in any
 text editor while the app is closed. Quick way to open the folder: "⋯" → "Open data folder".
 

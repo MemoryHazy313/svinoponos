@@ -14,11 +14,10 @@ use std::time::Instant;
 
 use crate::compass;
 use crate::frame::{Frame, Gray};
+use crate::maplayout::MapLayout;
 use crate::navigation::PlayerPose;
 
-pub const MAP_W: usize = 6144;
-pub const MAP_H: usize = 4096;
-pub const TILE: usize = 1024;
+pub use crate::maplayout::TILE;
 pub const MAP_PER_PX: f32 = 1.369;
 /// радиус локального поиска вокруг прошлой позиции, ед. карты
 pub const LOCAL_RADIUS: f32 = 450.0;
@@ -83,33 +82,15 @@ pub struct LocateResult {
 /// Эталонная карта в нескольких уменьшениях.
 pub struct Reference {
     levels: Vec<(usize, Gray)>,
+    layout: MapLayout,
 }
 
 impl Reference {
-    /// Собирает эталон из тайлов {col}_{row}.webp|png|jpg (6×4 тайлов по 1024).
+    /// Собирает эталон из тайлов {col}_{row}.webp|png|jpg — сколько их есть (карта растёт с обновлениями игры).
     pub fn load(tiles: &Path) -> Result<Reference, String> {
-        let mut full = Gray::new(MAP_W, MAP_H);
-        let mut found = 0;
-        for col in 0..MAP_W / TILE {
-            for row in 0..MAP_H / TILE {
-                let Some(p) = ["webp", "png", "jpg"].iter().map(|e| tiles.join(format!("{col}_{row}.{e}"))).find(|p| p.is_file()) else {
-                    continue;
-                };
-                let mut f = Frame::load(&p)?;
-                if (f.w, f.h) != (TILE, TILE) {
-                    f = f.resize(TILE, TILE);
-                }
-                let g = Gray::from_frame(&f);
-                for y in 0..TILE {
-                    let d = (row * TILE + y) * MAP_W + col * TILE;
-                    full.data[d..d + TILE].copy_from_slice(&g.data[y * TILE..(y + 1) * TILE]);
-                }
-                found += 1;
-            }
-        }
-        if found == 0 {
+        let Some((layout, full)) = crate::maplayout::assemble_gray(tiles) else {
             return Err(crate::tf!("нет тайлов эталонной карты в {}", "no reference map tiles in {}", tiles.display()));
-        }
+        };
         let mut levels = Vec::new();
         let mut prev = full.downscale(2);
         levels.push((2, prev.clone()));
@@ -117,7 +98,17 @@ impl Reference {
             prev = prev.downscale(2);
             levels.push((l, prev.clone()));
         }
-        Ok(Reference { levels })
+        Ok(Reference { levels, layout })
+    }
+
+    /// Сетка тайлов, из которой собран эталон.
+    pub fn layout(&self) -> MapLayout {
+        self.layout
+    }
+
+    /// Точка внутри карты.
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        self.layout.contains(x as f64, y as f64)
     }
 
     pub(crate) fn level(&self, l: usize) -> &Gray {
@@ -413,7 +404,7 @@ impl Locator {
             true // local_found уже проверил запас
         };
         match best {
-            Some((sc, x, y, h)) if sc >= MIN_SCORE && unambiguous && (0.0..=MAP_W as f32).contains(&x) && (0.0..=MAP_H as f32).contains(&y) => {
+            Some((sc, x, y, h)) if sc >= MIN_SCORE && unambiguous && self.reference.contains(x, y) => {
                 let mut pose = PlayerPose::at(x as f64, y as f64);
                 pose.heading = Some(h as f64);
                 pose.source = "minimap".into();

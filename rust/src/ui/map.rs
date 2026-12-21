@@ -8,14 +8,15 @@ use std::sync::mpsc::{Receiver, channel};
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2, pos2, vec2};
 
 use super::theme::{self, color};
-use crate::frame::Frame;
+use crate::maplayout::MapLayout;
 use crate::glossary;
-use crate::locator::{MAP_H, MAP_W, TILE};
 use crate::markers::Marker;
 use crate::navigation::PlayerPose;
 
 /// Подложка грузится в половинном разрешении (3072×2048): чётко при обычном приближении и быстро.
 const TEX_DIV: usize = 2;
+/// Самая длинная сторона текстуры подложки (видеокарты держат не меньше 8192).
+const MAX_TEX_SIDE: usize = 8192;
 /// сколько ближайших остановок маршрута рисуем ярко и с номерами
 pub const NEAR_STOPS: usize = 6;
 
@@ -24,7 +25,9 @@ pub struct MapView {
     pub zoom: f32,    // пикселей экрана на ед. карты
     fitted: bool,
     tex: Option<egui::TextureHandle>,
-    loading: Option<Receiver<Option<egui::ColorImage>>>,
+    loading: Option<Receiver<Option<(egui::ColorImage, MapLayout)>>>,
+    /// сетка тайлов подложки: размер карты берётся из неё (карта растёт с обновлениями игры)
+    layout: MapLayout,
     hover: Option<i64>,
     /// область с точками (ед. карты): её и вписываем при запуске, а не всю подложку с морем
     pub bounds: Option<Rect>,
@@ -47,44 +50,41 @@ pub struct MapOutput {
     pub clicked: Option<i64>,
 }
 
-fn load_tiles(dir: PathBuf) -> Option<egui::ColorImage> {
-    let t = TILE / TEX_DIV;
-    let (w, h) = (MAP_W / TEX_DIV, MAP_H / TEX_DIV);
-    let mut px = vec![Color32::from_rgb(0x12, 0x14, 0x18); w * h];
-    let mut found = 0;
-    for col in 0..MAP_W / TILE {
-        for row in 0..MAP_H / TILE {
-            let Some(p) = ["webp", "png", "jpg"].iter().map(|e| dir.join(format!("{col}_{row}.{e}"))).find(|p| p.is_file()) else {
-                continue;
-            };
-            let Ok(f) = Frame::load(&p) else { continue };
-            let f: Frame = f.resize(t, t);
-            for y in 0..t {
-                for x in 0..t {
-                    let [r, g, b] = f.px(x, y);
-                    px[(row * t + y) * w + col * t + x] = Color32::from_rgb(r, g, b);
-                }
-            }
-            found += 1;
-        }
+/// Во сколько раз уменьшать подложку: не меньше TEX_DIV и так, чтобы сторона текстуры влезала в видеокарту.
+fn tex_div(l: &MapLayout) -> usize {
+    let mut d = TEX_DIV;
+    while l.width().max(l.height()) / d > MAX_TEX_SIDE {
+        d *= 2;
     }
-    (found > 0).then(|| egui::ColorImage::new([w, h], px))
+    d
+}
+
+fn load_tiles(dir: PathBuf) -> Option<(egui::ColorImage, MapLayout)> {
+    let div = tex_div(&MapLayout::scan(&dir)?);
+    let (layout, w, h, px) = crate::maplayout::assemble_rgb(&dir, div, [0x12, 0x14, 0x18])?;
+    let px = px.into_iter().map(|[r, g, b]| Color32::from_rgb(r, g, b)).collect();
+    Some((egui::ColorImage::new([w, h], px), layout))
 }
 
 impl MapView {
     pub fn new(tiles: PathBuf) -> MapView {
+        let layout = MapLayout::scan(&tiles).unwrap_or_else(crate::maplayout::current);
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _ = tx.send(load_tiles(tiles));
         });
-        MapView { center: pos2(MAP_W as f32 / 2.0, MAP_H as f32 / 2.0), zoom: 0.2, fitted: false, tex: None, loading: Some(rx), hover: None, bounds: None, reserved: Vec::new() }
+        MapView { center: pos2(layout.width() as f32 / 2.0, layout.height() as f32 / 2.0), zoom: 0.2, fitted: false, tex: None, loading: Some(rx),
+                  layout, hover: None, bounds: None, reserved: Vec::new() }
     }
 
     /// Принять загруженную подложку (вызывать каждый кадр, даже если карта не на экране).
     pub fn poll(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.loading {
             if let Ok(img) = rx.try_recv() {
-                self.tex = img.map(|i| ctx.load_texture("map", i, egui::TextureOptions {
+                if let Some((_, l)) = &img {
+                    self.layout = *l;
+                }
+                self.tex = img.map(|(i, _)| ctx.load_texture("map", i, egui::TextureOptions {
                     mipmap_mode: Some(egui::TextureFilter::Linear),
                     ..egui::TextureOptions::LINEAR
                 }));
@@ -93,6 +93,11 @@ impl MapView {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
+    }
+
+    /// Размер карты в ед. карты.
+    pub fn size(&self) -> Vec2 {
+        vec2(self.layout.width() as f32, self.layout.height() as f32)
     }
 
     pub fn texture_id(&self) -> Option<egui::TextureId> {
@@ -106,7 +111,7 @@ impl MapView {
 
     /// Карта целиком в область (по меньшей стороне, с полями).
     pub fn fit(&mut self, rect: Rect) {
-        let b = self.bounds.unwrap_or(Rect::from_min_size(Pos2::ZERO, vec2(MAP_W as f32, MAP_H as f32))).expand2(vec2(120.0, 120.0));
+        let b = self.bounds.unwrap_or(Rect::from_min_size(Pos2::ZERO, self.size())).expand2(vec2(120.0, 120.0));
         self.center = b.center();
         self.zoom = (rect.width() / b.width()).min(rect.height() / b.height());
     }
@@ -146,7 +151,7 @@ impl MapView {
             if scroll != 0.0 {
                 if let Some(p) = pointer {
                     let before = self.to_map(rect, p);
-                    let min_zoom = (rect.width() / MAP_W as f32).min(rect.height() / MAP_H as f32) * 0.5;
+                    let min_zoom = (rect.width() / self.size().x).min(rect.height() / self.size().y) * 0.5;
                     self.zoom = (self.zoom * (scroll * 0.0025).exp()).clamp(min_zoom, 6.0);
                     let after = self.to_map(rect, p);
                     self.center += before - after;
@@ -157,7 +162,7 @@ impl MapView {
         painter.rect_filled(rect, egui::CornerRadius::same(theme::radius::MD), if self.tex.is_some() { color::MAP_EMPTY } else { color::BG });
         if let Some(tex) = &self.tex {
             let a = self.to_screen(rect, 0.0, 0.0);
-            let b = self.to_screen(rect, MAP_W as f32, MAP_H as f32);
+            let b = self.to_screen(rect, self.size().x, self.size().y);
             painter.image(tex.id(), Rect::from_min_max(a, b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         } else {
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, if self.loading.is_some() { crate::t!("Загружаю карту…", "Loading the map…") } else { crate::t!("Нет тайлов карты", "No map tiles") },

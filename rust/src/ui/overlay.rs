@@ -11,7 +11,7 @@ use egui::{Color32, Pos2, Shape, Stroke, ViewportBuilder, ViewportId, pos2, vec2
 
 use super::theme::{self, color};
 use crate::glossary;
-use crate::locator::{MAP_H, MAP_PER_PX, MAP_W};
+use crate::locator::MAP_PER_PX;
 use crate::markers::Marker;
 use crate::navigation::shortest_turn;
 use crate::winapi::{self, GameWindow};
@@ -178,6 +178,8 @@ pub struct MinimapScene<'a> {
     pub target: Option<&'a Marker>,
     pub show_codes: bool,
     pub map_tex: Option<egui::TextureId>,
+    /// размер карты (ед. карты), на которую натянута подложка map_tex
+    pub map_size: (f64, f64),
     pub map_opacity: f32,
     /// центр и радиус круга мини-карты в пикселях окна игры при 1920×1080
     pub circle: (f64, f64, f64),
@@ -436,7 +438,7 @@ pub fn paint_minimap(ui: &mut egui::Ui, scene: &MinimapScene, px: f64, py: f64, 
         let n = 72;
         let uv = |q: Pos2| {
             let (mx, my) = to_map(q);
-            pos2((mx / MAP_W as f64) as f32, (my / MAP_H as f64) as f32)
+            pos2((mx / scene.map_size.0) as f32, (my / scene.map_size.1) as f32)
         };
         mesh.colored_vertex(c, tint);
         mesh.vertices[0].uv = uv(c);

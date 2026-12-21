@@ -16,6 +16,7 @@ pub mod importer;
 pub mod hotkeys;
 pub mod i18n;
 pub mod locator;
+pub mod maplayout;
 pub mod marks_import;
 pub mod markers;
 pub mod navigation;

@@ -307,21 +307,19 @@ pub fn map_tiles_write_dir() -> PathBuf {
 fn count_tiles(d: &Path) -> usize {
     let Ok(rd) = std::fs::read_dir(d) else { return 0 };
     rd.filter_map(Result::ok)
-        .filter(|e| {
-            let n = e.file_name().to_string_lossy().to_lowercase();
-            n.contains('_') && (n.ends_with(".webp") || n.ends_with(".png") || n.ends_with(".jpg"))
-        })
+        .filter(|e| crate::maplayout::parse_tile_name(&e.file_name().to_string_lossy().to_lowercase()).is_some())
         .count()
 }
 
-/// Откуда читать карту: скачанная версия, если она полная, иначе data/map рядом с программой.
+/// Откуда читать карту: скачанная версия, если в ней не меньше тайлов, чем во встроенной
+/// (карта может только расти), иначе data/map рядом с программой.
 pub fn map_tiles_dir() -> PathBuf {
     let mine = map_tiles_write_dir();
-    if count_tiles(&mine) >= 24 {
+    if count_tiles(&mine) >= BUNDLED_TILES.len() {
         return mine;
     }
     let near = program_dir().join(DATA_FOLDER).join("map");
-    if near != mine && count_tiles(&near) >= 24 {
+    if near != mine && count_tiles(&near) >= BUNDLED_TILES.len() {
         return near;
     }
     mine
