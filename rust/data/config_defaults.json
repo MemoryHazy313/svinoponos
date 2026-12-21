@@ -1,0 +1,203 @@
+{
+ "language": "auto",
+ "version": 1,
+ "regions": {
+  "uid": {
+   "x": 35,
+   "y": 1044,
+   "w": 175,
+   "h": 36
+  },
+  "minimap": {
+   "x": 0,
+   "y": 0,
+   "w": 428,
+   "h": 360
+  }
+ },
+ "minimap_circle": {
+  "cx": 190,
+  "cy": 142,
+  "r": 74
+ },
+ "capture": {
+  "interval_ms": 40,
+  "uid_interval_ms": 2000,
+  "pause_when_unfocused": true
+ },
+ "navigation": {
+  "preset": "Сундуки",
+  "hold_distance": 150,
+  "statuses": [
+   "verified",
+   "community",
+   "waiting",
+   "site"
+  ],
+  "layer": "surface",
+  "district": "",
+  "show_codes": true,
+  "show_collected": false,
+  "route_mode": "plan"
+ },
+ "marker_style": {
+  "mode": "circles",
+  "size": 1.0,
+  "colors": {}
+ },
+ "performance": {
+  "mode": "auto"
+ },
+ "presets": {
+  "Эффективный способ сделать 100%": [
+   15,
+   101,
+   12,
+   14,
+   51,
+   7,
+   10,
+   5,
+   9,
+   48,
+   8,
+   53,
+   19,
+   104,
+   2,
+   3,
+   18,
+   4,
+   16,
+   17,
+   102,
+   49,
+   103,
+   50
+  ],
+  "100% исследования": [
+   15,
+   101,
+   12,
+   14,
+   51,
+   7,
+   10,
+   5,
+   9,
+   48,
+   8,
+   53,
+   19,
+   104,
+   2,
+   3,
+   18,
+   4,
+   16,
+   17,
+   102,
+   49,
+   103,
+   50
+  ],
+  "Сундуки": [
+   1,
+   2,
+   3,
+   4,
+   16
+  ],
+  "Сундуки и почтовые ящики": [
+   2,
+   3,
+   4,
+   16,
+   18
+  ],
+  "Посылки": [
+   17
+  ],
+  "Сундуки, сейфы и загадки": [
+   1,
+   2,
+   3,
+   4,
+   16,
+   5,
+   6,
+   7,
+   8,
+   10,
+   19,
+   48
+  ],
+  "Все награды": null
+ },
+ "hotkeys": {
+  "collect": "Ctrl+Alt+F8",
+  "postpone": "Ctrl+Alt+F9",
+  "review": "Ctrl+Alt+F10",
+  "startstop": "Ctrl+Alt+F7",
+  "arrow": "Ctrl+Alt+F11",
+  "minimap": "Ctrl+Alt+F12",
+  "only_in_game": true
+ },
+ "overlay": {
+  "enabled": false,
+  "anchor": "top",
+  "offset_y": 120,
+  "opacity": 0.92,
+  "smoothing": 0.25
+ },
+ "minimap_overlay": {
+  "enabled": true,
+  "map_opacity": 0.35
+ },
+ "autocollect": {
+  "enabled": true,
+  "radius": 14,
+  "radius_by_group": {
+   "chest": 14,
+   "mail": 12,
+   "safe": 20,
+   "puzzle": 45,
+   "combat": 60,
+   "lore": 25,
+   "other": 40
+  },
+  "indoor_radius": 40,
+  "indoor_radius_by_group": {
+   "chest": 30,
+   "mail": 24,
+   "safe": 32,
+   "puzzle": 60,
+   "combat": 70,
+   "lore": 28,
+   "other": 32
+  },
+  "burst_window_s": 4.0,
+  "burst_move": 22,
+  "indoor_target_radius": 70,
+  "interval_ms": 700,
+  "cooldown_s": 1.2,
+  "regions": [
+   {
+    "x": 1360,
+    "y": 80,
+    "w": 560,
+    "h": 850
+   },
+   {
+    "x": 425,
+    "y": 904,
+    "w": 1070,
+    "h": 162
+   }
+  ]
+ },
+ "ocr": {
+  "engine": "rapidocr",
+  "uid_confirmations": 2
+ }
+}

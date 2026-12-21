@@ -53,7 +53,7 @@ def test_angles():
 def test_uid_parse():
     assert parse_uid("UID:4000000000") == "4000000000"
     assert parse_uid("UlD:40OO000000 71ms") == "4000000000"
-    assert parse_uid("UID:400009672") is None
+    assert parse_uid("UID:400000000") is None
 
 def test_hotkeys():
     assert parse_hotkey("Ctrl+Alt+F8") == (0x4000 | 0x2 | 0x1, 0x77)

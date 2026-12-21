@@ -1,0 +1,200 @@
+{
+ "kind-0": [
+  "facet0",
+  1000,
+  {
+   "Central Toroid": 0,
+   "North Church Quarter": 1,
+   "South Church Quarter": 2
+  }
+ ],
+ "kind-1": [
+  "facet1",
+  1037,
+  {
+   "North Church Quarter": 1,
+   "South Church Quarter": 2,
+   "Felix": 3
+  }
+ ],
+ "kind-2": [
+  "facet2",
+  1074,
+  {
+   "South Church Quarter": 2,
+   "Felix": 3,
+   "Riverside": 4
+  }
+ ],
+ "kind-3": [
+  "facet3",
+  1111,
+  {
+   "Felix": 3,
+   "Riverside": 4,
+   "Sentinel": 5
+  }
+ ],
+ "kind-4": [
+  "facet0",
+  1148,
+  {
+   "Riverside": 4,
+   "Sentinel": 5,
+   "Meadow": 6
+  }
+ ],
+ "kind-5": [
+  "facet1",
+  1185,
+  {
+   "Sentinel": 5,
+   "Meadow": 6,
+   "Bridgehead": 7
+  }
+ ],
+ "kind-6": [
+  "facet2",
+  1222,
+  {
+   "Meadow": 6,
+   "Bridgehead": 7,
+   "Finance Quarter": 8
+  }
+ ],
+ "kind-7": [
+  "facet3",
+  1259,
+  {
+   "Bridgehead": 7,
+   "Finance Quarter": 8,
+   "Boutique": 9
+  }
+ ],
+ "kind-8": [
+  "facet0",
+  1296,
+  {
+   "Finance Quarter": 8,
+   "Boutique": 9,
+   "First Crown": 10
+  }
+ ],
+ "kind-9": [
+  "facet1",
+  1333,
+  {
+   "Boutique": 9,
+   "First Crown": 10,
+   "UMI Branch Quarter": 11
+  }
+ ],
+ "kind-10": [
+  "facet2",
+  1370,
+  {
+   "First Crown": 10,
+   "UMI Branch Quarter": 11,
+   "Central Toroid": 12
+  }
+ ],
+ "kind-11": [
+  "facet3",
+  1407,
+  {
+   "UMI Branch Quarter": 11,
+   "Central Toroid": 12,
+   "North Church Quarter": 13
+  }
+ ],
+ "kind-12": [
+  "facet0",
+  1444,
+  {
+   "Central Toroid": 12,
+   "North Church Quarter": 13,
+   "South Church Quarter": 14
+  }
+ ],
+ "kind-13": [
+  "facet1",
+  1481,
+  {
+   "North Church Quarter": 13,
+   "South Church Quarter": 14,
+   "Felix": 15
+  }
+ ],
+ "kind-14": [
+  "facet2",
+  1518,
+  {
+   "South Church Quarter": 14,
+   "Felix": 15,
+   "Riverside": 16
+  }
+ ],
+ "kind-15": [
+  "facet3",
+  1555,
+  {
+   "Felix": 15,
+   "Riverside": 16,
+   "Sentinel": 17
+  }
+ ],
+ "kind-16": [
+  "facet0",
+  1592,
+  {
+   "Riverside": 16,
+   "Sentinel": 17,
+   "Meadow": 18
+  }
+ ],
+ "kind-17": [
+  "facet1",
+  1629,
+  {
+   "Sentinel": 17,
+   "Meadow": 18,
+   "Bridgehead": 19
+  }
+ ],
+ "kind-18": [
+  "facet2",
+  1666,
+  {
+   "Meadow": 18,
+   "Bridgehead": 19,
+   "Finance Quarter": 20
+  }
+ ],
+ "kind-19": [
+  "facet3",
+  1703,
+  {
+   "Bridgehead": 19,
+   "Finance Quarter": 20,
+   "Boutique": 21
+  }
+ ],
+ "kind-20": [
+  "facet0",
+  1740,
+  {
+   "Finance Quarter": 20,
+   "Boutique": 21,
+   "First Crown": 22
+  }
+ ],
+ "kind-21": [
+  "facet1",
+  1777,
+  {
+   "Boutique": 21,
+   "First Crown": 22,
+   "UMI Branch Quarter": 23
+  }
+ ]
+}
