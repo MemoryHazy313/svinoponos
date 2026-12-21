@@ -179,6 +179,12 @@ impl App {
         if ui.button(t!("Обновить точки из кэша браузеров…", "Update points from browser cache…")).clicked() {
             self.dialog = Some(Dialog::UpdateAsk);
         }
+        if ui.button(t!("Обновить карту с трекера…", "Update the map from the tracker…"))
+            .on_hover_text(t!("Если карта города выросла: новая карта берётся из кэша браузера", "If the city map grew: the new map is taken from the browser cache"))
+            .clicked()
+        {
+            self.open_map_wizard();
+        }
         if ui.button(t!("Мастер первого запуска…", "First-run wizard…")).clicked() {
             self.wizard = Some(0);
         }
@@ -210,6 +216,11 @@ impl App {
 
     /// Обновление базы из кэша браузеров — в фоне: чтение кэша и сведение занимают секунды.
     pub(super) fn start_update(&mut self) {
+        self.start_update_with(None);
+    }
+
+    /// То же, но с markers.json трекера, сохранённым пользователем (он важнее кэша).
+    pub(super) fn start_update_with(&mut self, tracker_file: Option<PathBuf>) {
         let base = self.data_path.clone().or_else(|| paths::find_data_file("markers_merged.csv"));
         let Some(base) = base else {
             self.dialog = Some(Dialog::UpdateDone { ok: false, lines: vec![t!("Нет исходной базы точек.", "No base markers file.").into()], details: vec![] });
@@ -218,7 +229,10 @@ impl App {
         let out = paths::app_dir().join("markers_merged.csv");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new().name("update".into()).spawn(move || {
-            let r = importer::update_from_browser_cache(&base, &out);
+            let r = match tracker_file {
+                None => importer::update_from_browser_cache(&base, &out),
+                Some(f) => importer::update_from_browser_cache_with_file(&base, &out, f),
+            };
             let _ = tx.send(r);
         }).ok();
         self.dialog = Some(Dialog::Updating(rx, std::time::Instant::now()));
@@ -262,7 +276,7 @@ impl App {
         }
     }
 
-    fn open_data(&mut self, p: &std::path::Path) {
+    pub(super) fn open_data(&mut self, p: &std::path::Path) {
         match markers::load_markers(p) {
             Ok((m, warn)) => {
                 self.markers = m;

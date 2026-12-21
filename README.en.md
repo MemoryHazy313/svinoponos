@@ -92,6 +92,20 @@ More things it can do:
    because of that: open that page again and retry. The previous database is kept as a backup, and your
    "collected" marks are kept.
 
+### How to update the map
+
+If the city grew in the game, take the new map from the tracker: "⋯" → "Update the map from the tracker…".
+
+1. Open [silverpalacetracker.com/en/map](https://silverpalacetracker.com/en/map) in a browser (not in incognito
+   mode), wait for it to load and zoom out so that the whole city is visible.
+2. Press "Check cache". The app finds the map in the browser cache and compares it with its own. If something is
+   missing, it tells you what and what to do.
+3. "Move the map" replaces only the map tiles; the previous map is kept in `data\map.bak-…`. If the city grew to the
+   left or up, the app finds the shift itself and offers to move the markers by it (the database is backed up,
+   collected marks do not change).
+4. Then the wizard offers to update the markers: from the browser cache or from a `markers.json` you saved, with
+   separate tips for Chrome, Yandex Browser, Opera GX, Edge and Firefox.
+
 Hotkeys (all with Ctrl+Alt): F8 — Collected, F9 — Postpone, F10 — Not there, F6 — Un-collect, F7 — Start / Stop,
 F11 — arrow, F12 — minimap. Change them on the **Hotkeys** tab: F1–F24, the numpad and the side mouse buttons
 all work. Hotkeys are only active while the game is focused, so they never get in the way of other apps.

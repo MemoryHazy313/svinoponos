@@ -147,7 +147,7 @@ impl App {
             Upd::Checking { manual, .. } => manual,
             _ => true,
         };
-        if !shown || self.dialog.is_some() || self.wizard.is_some() {
+        if !shown || self.dialog.is_some() || self.wizard.is_some() || self.mapwiz.is_some() {
             return;
         }
         let state = std::mem::take(&mut self.upd.state);

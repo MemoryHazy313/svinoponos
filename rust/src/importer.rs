@@ -1572,6 +1572,18 @@ pub fn update_from_browser_cache(base_csv: &Path, out_csv: &Path) -> Result<Repo
     update_with(base_csv, out_csv, &opts)
 }
 
+/// Обновление из кэша и из markers.json трекера, сохранённого пользователем.
+pub fn update_from_browser_cache_with_file(base_csv: &Path, out_csv: &Path, tracker_file: PathBuf) -> Result<Report, String> {
+    let opts = Options {
+        exploration_dir: Some(crate::paths::app_dir()),
+        report_file: Some(out_csv.with_file_name("merge_report.txt")),
+        mark_removed_on_tracker: true,
+        tracker_file: Some(tracker_file),
+        ..Options::default()
+    };
+    update_with(base_csv, out_csv, &opts)
+}
+
 pub fn update_with(base_csv: &Path, out_csv: &Path, opts: &Options) -> Result<Report, String> {
     let responses = browser_cache::find(&PATTERNS);
     let mut sources = pick_sources(&responses);

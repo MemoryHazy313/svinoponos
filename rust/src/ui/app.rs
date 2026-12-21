@@ -33,6 +33,7 @@ use crate::worker::{Event, Worker};
 mod arrow_settings;
 mod calibration;
 mod hotkeys_tab;
+mod map_wizard;
 mod markers_tab;
 mod updates;
 
@@ -155,6 +156,8 @@ pub struct App {
     wizard: Option<usize>,
     /// мастер первого запуска ждёт ответа на вопрос о проверке обновлений
     wizard_pending: bool,
+    /// мастер «Обновить карту с трекера»
+    mapwiz: Option<map_wizard::MapWiz>,
     calib: Option<calibration::Calib>,
     hk_msg: (String, bool),
     game_win: Option<GameWindow>,
@@ -234,6 +237,7 @@ impl App {
             dialog: None,
             wizard: None,
             wizard_pending: false,
+            mapwiz: None,
             calib: None,
             hk_msg: (String::new(), true),
             game_win: None,
@@ -276,6 +280,22 @@ impl App {
             }
             Some("arrow") => {
                 app.dialog = Some(Dialog::Arrow);
+                Tab::Map
+            }
+            Some("mapwiz") => {
+                app.mapwiz = Some(map_wizard::MapWiz::Intro);
+                Tab::Map
+            }
+            Some("mapwiz-markers") => {
+                app.mapwiz = Some(map_wizard::MapWiz::Markers);
+                Tab::Map
+            }
+            Some("mapwiz-guide") => {
+                app.mapwiz = Some(map_wizard::MapWiz::MarkersGuide(map_wizard::Browser::OperaGx));
+                Tab::Map
+            }
+            Some("mapwiz-check") => {
+                app.mapwiz = Some(map_wizard::MapWiz::Checked(crate::mapupdate::check(&paths::map_tiles_dir())));
                 Tab::Map
             }
             Some("about") => {
@@ -586,6 +606,14 @@ impl App {
                 self.live = Live::default();
                 self.say(t!("Чтение экрана остановлено", "Screen reading stopped").into());
             }
+        }
+    }
+
+    /// Перезапустить чтение экрана, если оно включено (новая карта — новый эталон).
+    pub(super) fn restart_engine_if_on(&mut self) {
+        if matches!(self.engine, Engine::On(_)) {
+            self.toggle_engine();
+            self.toggle_engine();
         }
     }
 
@@ -1549,6 +1577,7 @@ impl eframe::App for App {
         self.show_overlays(&ctx);
         self.dialogs(&ctx);
         self.wizard_window(&ctx);
+        self.map_wizard_window(&ctx);
         self.updates_ui(&ctx);
 
         if let Some(path) = self.opts.screenshot.clone() {
