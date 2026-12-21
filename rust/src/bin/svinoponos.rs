@@ -15,7 +15,46 @@ fn arg(name: &str) -> Option<String> {
     a.iter().position(|x| x == name).and_then(|i| a.get(i + 1).cloned())
 }
 
+/// Перед переносом данных из прежней папки — спросить (окно до главного окна программы).
+/// `missing` — папка, где программа работала в последний раз, но данных там уже нет.
+fn ask_migration(from: &std::path::Path, to: &std::path::Path, missing: Option<&std::path::Path>) -> bool {
+    let ru = svinoponos::i18n::resolve("auto") != "en"; // config.json ещё не прочитан: язык системы
+    let (title, text) = match (ru, missing) {
+        (true, Some(m)) => ("SvinoPonos — перенос данных",
+            format!("Данные из папки, где программа работала в последний раз, не найдены:\n{}\n\n\
+                     Есть более старые данные SvinoPonos (настройки, журналы «взято», база точек):\n{}\n\n\
+                     «Да» — скопировать эти старые данные в папку рядом с программой:\n{}\n\
+                     «Нет» — ничего не переносить и начать с чистыми настройками.",
+                    m.display(), from.display(), to.display())),
+        (false, Some(m)) => ("SvinoPonos: move data",
+            format!("The data from the folder the app last used was not found:\n{}\n\n\
+                     Older SvinoPonos data was found (settings, collected progress, markers database):\n{}\n\n\
+                     “Yes” copies this older data to the folder next to the program:\n{}\n\
+                     “No” moves nothing and starts with clean settings.",
+                    m.display(), from.display(), to.display())),
+        (true, None) => ("SvinoPonos — перенос данных",
+            format!("Найдены ваши прежние данные SvinoPonos (настройки, журналы «взято», база точек):\n{}\n\n\
+                     Скопировать их в папку рядом с программой?\n{}\n\n\
+                     Прежняя папка останется как есть. «Нет» — начать с чистыми настройками.", from.display(), to.display())),
+        (false, None) => ("SvinoPonos: move data",
+            format!("Your previous SvinoPonos data was found (settings, collected progress, markers database):\n{}\n\n\
+                     Copy it to the folder next to the program?\n{}\n\n\
+                     The previous folder stays as it is. “No” starts with clean settings.", from.display(), to.display())),
+    };
+    rfd::MessageDialog::new()
+        .set_title(title)
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .set_level(if missing.is_some() { rfd::MessageLevel::Warning } else { rfd::MessageLevel::Info })
+        .show()
+        == rfd::MessageDialogResult::Yes
+}
+
 fn main() -> eframe::Result {
+    // снимок окна для проверки вида — без вопросов
+    if arg("--screenshot").is_none() {
+        svinoponos::paths::set_migration_prompt(ask_migration);
+    }
     winapi::set_dpi_awareness();
     // «ниже обычного» (BELOW_NORMAL_PRIORITY_CLASS): игра на переднем плане важнее; окну хватает
     // простаивающих ядер, а потоки чтения экрана и так понижены относительно класса процесса

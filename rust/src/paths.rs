@@ -79,14 +79,93 @@ struct Choice {
 
 static CHOICE: OnceLock<Choice> = OnceLock::new();
 
+/// Вопрос «перенести данные из … в …?» (окно задаёт главная программа). Без него — переносим молча.
+/// `missing` — папка из записки ПЕРЕЕХАЛО.txt, в которой данных не оказалось (тогда `from` — прежняя папка).
+pub type MigrationPrompt = fn(from: &Path, to: &Path, missing: Option<&Path>) -> bool;
+static PROMPT: OnceLock<MigrationPrompt> = OnceLock::new();
+
+/// Спрашивать пользователя перед переносом данных. Вызывать до первого обращения к app_dir().
+pub fn set_migration_prompt(f: MigrationPrompt) {
+    let _ = PROMPT.set(f);
+}
+
 /// Выбор папки без SVINOPONOS_HOME — один раз за запуск; заодно переезд из прежней папки.
 fn choice() -> &'static Choice {
     CHOICE.get_or_init(|| {
         let legacy = legacy_dir();
         let (dir, portable) = select_app_dir(None, &program_dir(), &legacy);
-        let migration = if portable { migrate_legacy(&legacy, &dir) } else { None };
+        let migration = if portable {
+            migration_source(&legacy, &dir)
+                .filter(|s| PROMPT.get().is_none_or(|ask| ask(&s.from, &dir, s.missing.as_deref())))
+                .map(|s| migrate_from(&s.from, &legacy, &dir))
+        } else {
+            None
+        };
         Choice { dir, portable, migration }
     })
+}
+
+/// Папка, на которую указывает записка ПЕРЕЕХАЛО.txt в прежней папке (вторая строка записки).
+pub fn moved_target(legacy: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(legacy.join(MOVED_NOTE)).ok()?;
+    let line = text.lines().nth(1)?.trim();
+    (!line.is_empty()).then(|| PathBuf::from(line))
+}
+
+/// Откуда переносить данные.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MigrationSource {
+    pub from: PathBuf,
+    /// папка из записки ПЕРЕЕХАЛО.txt, где данных уже нет (тогда `from` — прежняя папка)
+    pub missing: Option<PathBuf>,
+}
+
+/// Откуда переносить данные в новую папку `new` (в ней ещё нет config.json):
+/// из папки data, где программа работала в последний раз (её адрес — в записке ПЕРЕЕХАЛО.txt
+/// в прежней папке), а если там данных нет — из самой прежней папки, с пометкой `missing`,
+/// чтобы пользователь знал, что берутся более старые данные. None — переносить нечего.
+pub fn migration_source(legacy: &Path, new: &Path) -> Option<MigrationSource> {
+    if new.join("config.json").is_file() {
+        return None;
+    }
+    let mut missing = None;
+    if let Some(last) = moved_target(legacy) {
+        if same_dir(&last, new) {
+            return None; // переезд сюда уже был
+        }
+        if !new.starts_with(&last) && !last.starts_with(new) {
+            if last.join("config.json").is_file() {
+                return Some(MigrationSource { from: last, missing: None });
+            }
+            missing = Some(last);
+        }
+    }
+    let ok = legacy != new && !new.starts_with(legacy) && !legacy.starts_with(new) && legacy.is_dir()
+        && std::fs::read_dir(legacy).ok()?.filter_map(Result::ok).any(|e| e.file_name() != MOVED_NOTE);
+    ok.then(|| MigrationSource { from: legacy.to_path_buf(), missing })
+}
+
+/// Скопировать данные из `src` в `new` (без перезаписи) и записать в прежнюю папку `legacy`
+/// записку с новым адресом: по ней следующая распакованная копия найдёт самые свежие данные.
+pub fn migrate_from(src: &Path, legacy: &Path, new: &Path) -> Migration {
+    let mut m = Migration { from: src.to_path_buf(), to: new.to_path_buf(), ..Migration::default() };
+    copy_tree(src, new, true, &mut m);
+    repoint_config(src, new, &mut m);
+    write_moved_note(legacy, new, &mut m);
+    m
+}
+
+fn write_moved_note(legacy: &Path, new: &Path, m: &mut Migration) {
+    let target = new.to_string_lossy().to_string();
+    let text = format!(
+        "Данные SvinoPonos переехали в папку рядом с программой:\r\n{target}\r\n\r\n\
+         SvinoPonos data has moved next to the program:\r\n{target}\r\n\r\n\
+         Эту папку можно удалить, если новая версия работает. / You can delete this folder once the new version works.\r\n"
+    );
+    let note = legacy.join(MOVED_NOTE);
+    if let Err(e) = std::fs::create_dir_all(legacy).and_then(|_| std::fs::write(&note, text)) {
+        m.errors.push(format!("{}: {e}", note.display()));
+    }
 }
 
 /// Папка данных: SVINOPONOS_HOME (тесты, своя папка), иначе data рядом с программой,
@@ -117,27 +196,11 @@ pub fn migrate_legacy(old: &Path, new: &Path) -> Option<Migration> {
     if old == new || new.starts_with(old) || old.starts_with(new) || !old.is_dir() || new.join("config.json").is_file() {
         return None;
     }
-    let note = old.join(MOVED_NOTE);
-    let target = new.to_string_lossy().to_string();
-    if std::fs::read_to_string(&note).is_ok_and(|t| t.contains(&target)) {
+    if moved_target(old).is_some_and(|t| same_dir(&t, new)) {
         return None;
     }
     let has_data = std::fs::read_dir(old).ok()?.filter_map(Result::ok).any(|e| e.file_name() != MOVED_NOTE);
-    if !has_data {
-        return None;
-    }
-    let mut m = Migration { from: old.to_path_buf(), to: new.to_path_buf(), ..Migration::default() };
-    copy_tree(old, new, true, &mut m);
-    repoint_config(old, new, &mut m);
-    let text = format!(
-        "Данные SvinoPonos переехали в папку рядом с программой:\r\n{target}\r\n\r\n\
-         SvinoPonos data has moved next to the program:\r\n{target}\r\n\r\n\
-         Эту папку можно удалить, если новая версия работает. / You can delete this folder once the new version works.\r\n"
-    );
-    if let Err(e) = std::fs::write(&note, text) {
-        m.errors.push(format!("{}: {e}", note.display()));
-    }
-    Some(m)
+    has_data.then(|| migrate_from(old, old, new))
 }
 
 /// В перенесённом config.json путь к базе точек мог указывать в старую папку — переводим в новую,
@@ -431,6 +494,31 @@ mod tests {
         assert!(migrate_legacy(&old, &new).is_none());
         assert_eq!(std::fs::read_to_string(new.join("config.json")).unwrap(), "{\"mine\": 1}");
         assert!(!old.join(MOVED_NOTE).exists());
+    }
+
+    #[test]
+    fn migration_takes_last_used_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let (legacy, a, b) = (t.path().join("legacy"), t.path().join("a").join("data"), t.path().join("b").join("data"));
+        put(&legacy.join("config.json"), "{}");
+        put(&legacy.join("profiles").join("1.json"), "old");
+        // первая копия программы: берёт из прежней папки, записка указывает на a
+        let src = |n: &Path| migration_source(&legacy, n).map(|s| (s.from, s.missing));
+        assert_eq!(src(&a), Some((legacy.clone(), None)));
+        migrate_from(&legacy, &legacy, &a);
+        assert_eq!(moved_target(&legacy).as_deref(), Some(a.as_path()));
+        assert!(migration_source(&legacy, &a).is_none(), "в a уже есть config.json");
+        put(&a.join("profiles").join("1.json"), "fresh");
+        // вторая копия в другой папке: берёт свежие данные из a, а не из прежней папки
+        assert_eq!(src(&b), Some((a.clone(), None)));
+        let m = migrate_from(&a, &legacy, &b);
+        assert!(m.errors.is_empty(), "{:?}", m.errors);
+        assert_eq!(std::fs::read_to_string(b.join("profiles").join("1.json")).unwrap(), "fresh");
+        assert_eq!(moved_target(&legacy).as_deref(), Some(b.as_path()));
+        // папку b удалили: третья копия может взять только прежнюю папку, и об этом говорится
+        std::fs::remove_dir_all(t.path().join("b")).unwrap();
+        let c = t.path().join("c").join("data");
+        assert_eq!(src(&c), Some((legacy.clone(), Some(b.clone()))));
     }
 
     #[test]
