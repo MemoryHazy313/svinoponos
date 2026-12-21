@@ -153,6 +153,8 @@ pub struct App {
     dialog: Option<Dialog>,
     /// шаг мастера первого запуска
     wizard: Option<usize>,
+    /// мастер первого запуска ждёт ответа на вопрос о проверке обновлений
+    wizard_pending: bool,
     calib: Option<calibration::Calib>,
     hk_msg: (String, bool),
     game_win: Option<GameWindow>,
@@ -231,6 +233,7 @@ impl App {
             style: MarkerStyle::from_config(&serde_json::Value::Null),
             dialog: None,
             wizard: None,
+            wizard_pending: false,
             calib: None,
             hk_msg: (String::new(), true),
             game_win: None,
@@ -255,8 +258,9 @@ impl App {
                     m.to.display(), m.errors.len())
             });
         }
+        // мастер — только при первом запуске и после вопроса о проверке обновлений (см. updates_ui)
         if !app.cfg.data["wizard_done"].as_bool().unwrap_or(false) && app.opts.screenshot.is_none() {
-            app.wizard = Some(0);
+            app.wizard_pending = true;
         }
         app.tab = match app.opts.tab.as_deref() {
             Some("markers") => Tab::Markers,
@@ -272,6 +276,10 @@ impl App {
             }
             Some("arrow") => {
                 app.dialog = Some(Dialog::Arrow);
+                Tab::Map
+            }
+            Some("about") => {
+                app.dialog = Some(Dialog::About);
                 Tab::Map
             }
             Some("update") => {

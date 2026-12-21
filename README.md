@@ -79,7 +79,7 @@ UID. Поверх игры появится стрелка с расстояни
 
 1. Откройте в браузере (Chrome, Яндекс, Opera / Opera GX, Edge, Brave, Vivaldi или Firefox) все три сайта и
    дождитесь, пока карта на каждом загрузится целиком:
-   - [silverpalacetracker.com](https://silverpalacetracker.com) — основная база точек и сундуков;
+   - [silverpalacetracker.com/en/map](https://silverpalacetracker.com/en/map) — основная база точек и сундуков;
    - [silverpalacegame.wiki/tools/interactive-map](https://silverpalacegame.wiki/tools/interactive-map) — этажи
      канализации и точки;
    - [silverpalace.life/database/exploration](https://silverpalace.life/database/exploration) — коды сейфов и

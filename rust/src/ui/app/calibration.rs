@@ -304,6 +304,7 @@ impl App {
         let mut close = false;
         let mut calibrate = false;
         let mut import = false;
+        let mut update = false;
         let hk = |k: &str| self.hotkey_text(k);
         let (h_collect, h_post) = (hk("collect"), hk("postpone"));
         let modal = egui::Modal::new(egui::Id::unique("wizard")).frame(theme::dialog_frame());
@@ -338,11 +339,19 @@ impl App {
                 });
                 clicked
             };
-            step(ui, 1, tiles, t!("Карта и точки", "Map and markers"),
-                 if tiles { t!("Карта города на месте.", "The city map is in place.") }
-                 else { t!("Карты нет: запустите вручную import_data.py из папки svinoponos (сама программа в сеть не ходит).",
-                           "No map: run import_data.py from the svinoponos folder by hand (the app itself never goes online).") },
-                 None);
+            update = step(ui, 1, tiles, t!("Карта и точки", "Map and markers"),
+                 &(if tiles { t!("Карта города и база точек уже встроены в программу, можно сразу играть. ", "The city map and the markers database are built in, you can play right away. ") }
+                 else { t!("Карта города не найдена: переустановите программу из архива релиза. ", "The city map was not found: reinstall the app from the release archive. ") }
+                     .to_owned()
+                     + t!("Чтобы позже взять свежие точки: откройте три сайта ниже в своём браузере (Chrome, Яндекс, Opera GX, Edge, \
+                           Firefox…), дождитесь загрузки карты и нажмите «Обновить…» — программа прочитает их из кэша браузера. \
+                           Сама программа на эти сайты не ходит. Позже то же самое — в меню «⋯ → Обновить точки из кэша браузеров…».",
+                          "To get fresh markers later: open the three sites below in your browser (Chrome, Yandex, Opera GX, Edge, \
+                           Firefox…), wait for the map to load and press Update…: the app reads them from the browser cache. \
+                           The app itself never visits these sites. Later, use “⋯ → Update points from browser cache…”.")),
+                 Some(t!("Обновить…", "Update…")));
+            ui.indent("wizard_sites", |ui| super::markers_tab::site_links(ui));
+            ui.add_space(space::XS);
             calibrate = step(ui, 2, calibrated, t!("Калибровка", "Calibration"),
                              t!("Покажите, где на экране UID и мини-карта. Для 1920×1080 всё уже настроено — достаточно нажать «Проверить».",
                                 "Show where the UID and the minimap are on screen. For 1920×1080 everything is already set: just press Check."),
@@ -368,6 +377,11 @@ impl App {
         });
         if calibrate {
             self.open_calibration();
+        }
+        if update {
+            // окно обновления — поверх мастера нельзя: мастер закрывается, его можно открыть снова из меню «⋯»
+            close = true;
+            self.dialog = Some(super::markers_tab::Dialog::UpdateAsk);
         }
         if import {
             if let Some(p) = rfd::FileDialog::new().set_title(t!("Файл с отметками", "Progress file")).add_filter(t!("Файлы отметок", "Progress files"), &["json", "csv", "txt", "bak"]).pick_file() {

@@ -80,7 +80,7 @@ More things it can do:
 
 1. Open all three sites in a browser (Chrome, Yandex, Opera / Opera GX, Edge, Brave, Vivaldi or Firefox) and wait
    until the map on each one has fully loaded:
-   - [silverpalacetracker.com](https://silverpalacetracker.com): the main database of points and chests;
+   - [silverpalacetracker.com/en/map](https://silverpalacetracker.com/en/map): the main database of points and chests;
    - [silverpalacegame.wiki/tools/interactive-map](https://silverpalacegame.wiki/tools/interactive-map): sewer
      floors and points;
    - [silverpalace.life/database/exploration](https://silverpalace.life/database/exploration): safe codes and the

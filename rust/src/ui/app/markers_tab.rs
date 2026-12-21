@@ -14,13 +14,24 @@ use crate::markers;
 use crate::paths;
 use crate::ui::markerstyle::{self, GROUPS};
 
-/// Сайты карт, из кэша которых обновляется база: (имя источника в отчёте, страница, что с него берётся).
-/// silverpalace.gg сюда больше не входит: уже сведённые с него данные в базе остаются.
-const MAP_SITES: [(&str, &str, &str, &str); 3] = [
-    ("silverpalacetracker.com", "silverpalacetracker.com", "точки и сундуки (основная база)", "points and chests (the main database)"),
-    ("silverpalacegame.wiki", "silverpalacegame.wiki/tools/interactive-map", "этажи канализации и точки", "sewer floors and points"),
-    ("silverpalace.life", "silverpalace.life/database/exploration", "коды сейфов и таблица исследования", "safe codes and the exploration table"),
+/// Сайты карт, из кэша которых обновляется база: (имя источника в отчёте, страница, с которой браузер
+/// кэширует нужные данные, что с неё берётся). silverpalace.gg сюда больше не входит: уже сведённые
+/// с него данные в базе остаются.
+pub(super) const MAP_SITES: [(&str, &str, &str, &str); 3] = [
+    ("silverpalacetracker.com", "https://silverpalacetracker.com/en/map", "точки и сундуки (основная база)", "points and chests (the main database)"),
+    ("silverpalacegame.wiki", "https://silverpalacegame.wiki/tools/interactive-map/", "этажи канализации и точки", "sewer floors and points"),
+    ("silverpalace.life", "https://silverpalace.life/database/exploration/", "коды сейфов и таблица исследования", "safe codes and the exploration table"),
 ];
+
+/// Три сайта ссылками: по нажатию нужная страница открывается в браузере по умолчанию.
+pub(super) fn site_links(ui: &mut egui::Ui) {
+    for (site, page, what_ru, what_en) in MAP_SITES {
+        ui.horizontal_wrapped(|ui| {
+            crate::ui::link(ui, site, page);
+            ui.label(theme::muted(tf!("— {what_ru}", "— {what_en}")));
+        });
+    }
+}
 use crate::ui::theme::{self, Kind, color, font, icon, space};
 use crate::importer;
 use crate::i18n;
@@ -38,6 +49,8 @@ pub(super) enum Dialog {
     UpdateDone { ok: bool, lines: Vec<String>, details: Vec<String> },
     /// вид и место стрелки поверх игры
     Arrow,
+    /// «О программе»: версия, лицензия, что программа делает и чего не делает
+    About,
 }
 
 impl App {
@@ -172,6 +185,9 @@ impl App {
         ui.separator();
         self.updates_menu(ui);
         ui.separator();
+        if ui.button(t!("О программе", "About")).clicked() {
+            self.dialog = Some(Dialog::About);
+        }
         ui.menu_button("Language / Язык", |ui| {
             for (code, label) in i18n::LANGS {
                 if ui.selectable_label(i18n::lang() == code, label).clicked() {
@@ -312,13 +328,8 @@ impl App {
                          Yandex, Opera, Brave, Vivaldi, Firefox) have already cached; the rest of the cache is not opened.")).wrap());
                     ui.add_space(space::XS);
                     // напоминание: каждый сайт даёт своё, одного трекера мало
-                    ui.label(egui::RichText::new(t!("Перед обновлением откройте в браузере все три сайта:", "Before updating, open all three sites in a browser:")).strong());
-                    for (site, page, what_ru, what_en) in MAP_SITES {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.hyperlink_to(site, format!("https://{page}"));
-                            ui.label(theme::muted(tf!("— {what_ru}", "— {what_en}")));
-                        });
-                    }
+                    ui.label(egui::RichText::new(t!("Перед обновлением откройте все три сайта — нажмите на ссылку, страница откроется в браузере:", "Before updating, open all three sites: click a link to open the page in your browser:")).strong());
+                    site_links(ui);
                     ui.add_space(space::XS);
                     ui.add(egui::Label::new(theme::muted(t!(
                         "Дождитесь, пока карта на каждом сайте загрузится целиком, затем вернитесь сюда. \
@@ -459,6 +470,9 @@ impl App {
                 Dialog::Arrow => {
                     self.arrow_settings(ui, &mut keep);
                 }
+                Dialog::About => {
+                    about_view(ui, &mut keep);
+                }
             }
         });
         // пока идёт обновление, окно не закрывается (иначе база перезапишется без перезагрузки)
@@ -562,4 +576,55 @@ fn open_folder(p: &std::path::Path) {
     let _ = std::process::Command::new("explorer").arg(p).spawn();
     #[cfg(not(windows))]
     let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+}
+
+/// Страница исходного кода программы (публичный репозиторий).
+const SOURCE_URL: &str = "https://github.com/gtkdmg/svinoponos";
+
+/// «О программе»: бесплатная, открытый код, что читает и чего не делает, откуда точки, где данные.
+fn about_view(ui: &mut egui::Ui, keep: &mut bool) {
+    ui.set_max_width(560.0);
+    theme::dialog_title(ui, icon::INFO, &format!("SvinoPonos {}", env!("CARGO_PKG_VERSION")), color::ACTION_TEXT);
+    ui.add(egui::Label::new(t!(
+        "Бесплатный навигатор по точкам Silver Palace с открытым исходным кодом. Программа распространяется по лицензии MIT: \
+         её можно бесплатно использовать, изменять и распространять. Ничего не продаётся, рекламы и сбора данных нет.",
+        "A free, open-source navigator for Silver Palace markers. It is distributed under the MIT license: you may use, \
+         change and share it for free. Nothing is sold, there are no ads and no data collection.")).wrap());
+    ui.add_space(space::XS);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t!("Исходный код:", "Source code:"));
+        crate::ui::link(ui, "github.com/gtkdmg/svinoponos", SOURCE_URL);
+    });
+    ui.add_space(space::SM);
+    ui.label(RichText::new(t!("Что программа делает и чего не делает", "What the app does and does not do")).strong());
+    for (ru, en) in [
+        ("Смотрит только на изображение экрана: мини-карту, UID и уведомления о наградах.",
+         "Looks only at the screen image: the minimap, the UID and reward notifications."),
+        ("Не читает и не меняет память игры, не отправляет в игру нажатия и команды, не сохраняет кадры.",
+         "Does not read or change game memory, sends no keys or commands to the game, and saves no frames."),
+        ("Сама в интернет не ходит. Исключение — проверка обновлений на GitHub, и только если вы её разрешили.",
+         "Never goes online by itself. The only exception is the GitHub update check, and only if you allowed it."),
+        ("Обновляет точки по вашей команде из кэша браузера, только со страниц трёх сайтов карт. Остальной кэш не открывается.",
+         "Updates markers on your command from the browser cache, only from the pages of three map sites. The rest of the cache is not opened."),
+    ] {
+        ui.add(egui::Label::new(theme::muted(tf!("• {ru}", "• {en}"))).wrap());
+    }
+    ui.add_space(space::SM);
+    ui.label(RichText::new(t!("Откуда точки", "Where the markers come from")).strong());
+    site_links(ui);
+    ui.add(egui::Label::new(theme::muted(t!(
+        "Спасибо авторам этих сайтов. Раньше точки брались и с silverpalace.gg: уже взятые оттуда данные остаются в базе.",
+        "Thanks to the authors of these sites. Markers used to come from silverpalace.gg too; the data already taken from it stays in the database."))).wrap());
+    ui.add_space(space::SM);
+    ui.add(egui::Label::new(theme::muted(tf!("Данные: {}\nПрофили: {}", "Data: {}\nProfiles: {}",
+                                             paths::app_dir().display(), paths::profiles_dir().display())).size(font::SMALL)).wrap());
+    ui.add(egui::Label::new(theme::muted(t!(
+        "Программа не связана с разработчиками игры. Silver Palace и игровые материалы принадлежат их правообладателям. \
+         Лицензии сторонних компонентов — в THIRD-PARTY-NOTICES.txt в архиве релиза.",
+        "The app is not affiliated with the game's developers. Silver Palace and game materials belong to their owners. \
+         Third-party licenses are in THIRD-PARTY-NOTICES.txt in the release archive.")).size(font::SMALL)).wrap());
+    ui.add_space(space::SM);
+    if theme::button(ui, Kind::Primary, t!("Закрыть", "Close"), None).clicked() {
+        *keep = false;
+    }
 }

@@ -134,6 +134,13 @@ impl App {
             self.updates_start(ctx);
         }
         self.updates_poll(ctx);
+        // мастер первого запуска открывается после ответа на вопрос о проверке обновлений, и только один раз
+        if self.wizard_pending && !matches!(self.upd.state, Upd::Consent) && self.dialog.is_none() {
+            self.wizard_pending = false;
+            self.wizard = Some(0);
+            self.cfg.data["wizard_done"] = json!(true);
+            let _ = self.cfg.save();
+        }
         // поверх других окон не лезем: подождём, пока закроют мастер или диалог
         let shown = match self.upd.state {
             Upd::Idle => false,
@@ -367,13 +374,9 @@ fn demo_release() -> Release {
     }
 }
 
-/// Открыть страницу в браузере по умолчанию (по кнопке пользователя).
+/// Открыть страницу релиза в браузере по умолчанию (по кнопке пользователя).
 fn open_url(url: &str) {
-    if !url.starts_with("https://github.com/") {
-        return;
+    if url.starts_with("https://github.com/") {
+        crate::ui::open_url(url);
     }
-    #[cfg(windows)]
-    let _ = std::process::Command::new("explorer").arg(url).spawn();
-    #[cfg(not(windows))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
 }
