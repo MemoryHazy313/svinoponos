@@ -58,6 +58,35 @@ echo ---- Windows: захват, окно, клавиши >> "%LOG%"
 echo ---- окно: снимок в rust_ui_shot.png >> "%LOG%"
 "%BIN%\svinoponos.exe" --screenshot "%ROOT%rust_ui_shot.png" --size 1600x940 >> "%LOG%" 2>&1
 if exist "%ROOT%rust_ui_shot.png" (echo [OK]   снимок окна готов >> "%LOG%") else (echo [FAIL] снимок окна не получился >> "%LOG%")
+echo ---- упаковка релиза >> "%LOG%"
+rem архив для GitHub Releases: dist\SvinoPonos-<версия>-windows-x64.zip и рядом .sha256 —
+rem файл суммы обязательно прикладывать к релизу: без него программа не поставит обновление
+set "VER="
+for /f "tokens=2 delims== " %%v in ('findstr /b /c:"version = " "%ROOT%rust\Cargo.toml"') do if not defined VER set "VER=%%~v"
+set "PKG=SvinoPonos-%VER%"
+set "DIST=%ROOT%dist"
+set "ZIPNAME=%PKG%-windows-x64.zip"
+if exist "%DIST%\%PKG%" rmdir /s /q "%DIST%\%PKG%"
+mkdir "%DIST%\%PKG%\models"
+copy /y "%BIN%\svinoponos.exe" "%DIST%\%PKG%\" >nul
+copy /y "%BIN%\onnxruntime*.dll" "%DIST%\%PKG%\" >nul
+copy /y "%BIN%\models\*.onnx" "%DIST%\%PKG%\models\" >nul
+copy /y "%ROOT%LICENSE" "%DIST%\%PKG%\LICENSE.txt" >nul
+rem README.txt, THIRD-PARTY-NOTICES.txt и лицензии компонентов, если лежат в rust\release
+if exist "%ROOT%rust\release\*.txt" copy /y "%ROOT%rust\release\*.txt" "%DIST%\%PKG%\" >nul
+if exist "%DIST%\%ZIPNAME%" del "%DIST%\%ZIPNAME%"
+if exist "%DIST%\%ZIPNAME%.sha256" del "%DIST%\%ZIPNAME%.sha256"
+tar -a -c -f "%DIST%\%ZIPNAME%" -C "%DIST%" "%PKG%" >> "%LOG%" 2>&1
+if errorlevel 1 (
+  echo [FAIL] архив не собран: нужен tar.exe из Windows 10 1803 или новее >> "%LOG%"
+  goto :end
+)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$z='%DIST%\%ZIPNAME%'; $h=(Get-FileHash -Algorithm SHA256 -LiteralPath $z).Hash.ToLower(); [IO.File]::WriteAllText($z+'.sha256', $h+'  %ZIPNAME%'+[char]10)" >> "%LOG%" 2>&1
+if exist "%DIST%\%ZIPNAME%.sha256" (
+  echo [OK]   архив: dist\%ZIPNAME% и dist\%ZIPNAME%.sha256 — приложите оба к релизу >> "%LOG%"
+) else (
+  echo [FAIL] файл суммы не создан: без него обновление из программы не встанет >> "%LOG%"
+)
 echo [OK] готово >> "%LOG%"
 :end
 endlocal

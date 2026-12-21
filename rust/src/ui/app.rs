@@ -34,6 +34,7 @@ mod arrow_settings;
 mod calibration;
 mod hotkeys_tab;
 mod markers_tab;
+mod updates;
 
 use markers_tab::Dialog;
 use super::markerstyle::MarkerStyle;
@@ -160,6 +161,8 @@ pub struct App {
     frames: u32,
     opts: Options,
     shot_sent: bool,
+    /// обновление с GitHub (согласие, проверка, установка)
+    upd: updates::Updates,
 }
 
 fn s(v: &Value) -> String {
@@ -236,6 +239,7 @@ impl App {
             frames: 0,
             opts,
             shot_sent: false,
+            upd: Default::default(),
         };
         app.style = MarkerStyle::from_config(&app.cfg.data["marker_style"]);
         // данные переехали из %LOCALAPPDATA% в data рядом с программой — сообщаем, как и о распаковке
@@ -1532,6 +1536,7 @@ impl eframe::App for App {
         self.show_overlays(&ctx);
         self.dialogs(&ctx);
         self.wizard_window(&ctx);
+        self.updates_ui(&ctx);
 
         if let Some(path) = self.opts.screenshot.clone() {
             // снимок, когда подложка загрузилась и план построен

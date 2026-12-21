@@ -1,0 +1,15 @@
+{
+  "html_url": "https://github.com/gtkdmg/svinoponos/releases/tag/2.0.2",
+  "tag_name": "2.0.2",
+  "name": "SvinoPonos 2.0.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {
+      "name": "SvinoPonos-2.0.2-windows-x64.zip",
+      "size": 31024704,
+      "browser_download_url": "https://github.com/gtkdmg/svinoponos/releases/download/v2.0.2/SvinoPonos-2.0.2-windows-x64.zip"
+    }
+  ],
+  "body": "**SvinoPonos 2.0.2** — программа переписана на Rust."
+}

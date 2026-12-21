@@ -207,4 +207,28 @@ impl Config {
         self.data["navigation"][key] = value;
         self.save()
     }
+
+    /// Проверять ли обновления на GitHub: None — пользователь ещё не ответил (окно при запуске),
+    /// true/false — его выбор. Пока не true, программа сама в сеть не ходит.
+    pub fn updates_check(&self) -> Option<bool> {
+        self.data["updates"]["check"].as_bool()
+    }
+
+    /// Пропущенная версия («Пропустить эту версию»): о ней больше не напоминаем.
+    pub fn updates_skipped(&self) -> String {
+        self.data["updates"]["skipped"].as_str().unwrap_or("").to_string()
+    }
+
+    /// Время последней проверки обновлений (секунды Unix).
+    pub fn updates_last_check(&self) -> i64 {
+        self.data["updates"]["last_check"].as_i64().unwrap_or(0)
+    }
+
+    pub fn set_updates(&mut self, key: &str, value: Value) -> std::io::Result<()> {
+        if !self.data["updates"].is_object() {
+            self.data["updates"] = json!({});
+        }
+        self.data["updates"][key] = value;
+        self.save()
+    }
 }

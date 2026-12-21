@@ -5,3 +5,4 @@ rust_bin/
 rust_build_log.txt
 rust_ui_shot.png
 *.log
+dist/

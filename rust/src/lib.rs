@@ -26,6 +26,7 @@ pub mod planner;
 pub mod profile;
 pub mod winapi;
 pub mod ui;
+pub mod updater;
 pub mod worker;
 
 /// Имя процесса игры (без .exe).
