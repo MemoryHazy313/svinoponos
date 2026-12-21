@@ -72,3 +72,63 @@ pub fn map_tiles_dir() -> PathBuf {
     }
     mine
 }
+
+// ------------------------------------------------------------ встроенные данные
+/// База точек, вшитая в exe: на новом компьютере программа сразу с точками (свежая база из
+/// «Обновить точки» или рядом с программой — главнее).
+pub const BUNDLED_MARKERS: &[u8] = include_bytes!("../data/bundled/markers_merged.csv");
+
+/// Тайлы карты города, вшитые в exe (нужны и для вида карты, и для позиции по мини-карте).
+pub const BUNDLED_TILES: &[(&str, &[u8])] = &[
+    ("0_0.webp", include_bytes!("../data/bundled/map/0_0.webp")),
+    ("0_1.webp", include_bytes!("../data/bundled/map/0_1.webp")),
+    ("0_2.webp", include_bytes!("../data/bundled/map/0_2.webp")),
+    ("0_3.webp", include_bytes!("../data/bundled/map/0_3.webp")),
+    ("1_0.webp", include_bytes!("../data/bundled/map/1_0.webp")),
+    ("1_1.webp", include_bytes!("../data/bundled/map/1_1.webp")),
+    ("1_2.webp", include_bytes!("../data/bundled/map/1_2.webp")),
+    ("1_3.webp", include_bytes!("../data/bundled/map/1_3.webp")),
+    ("2_0.webp", include_bytes!("../data/bundled/map/2_0.webp")),
+    ("2_1.webp", include_bytes!("../data/bundled/map/2_1.webp")),
+    ("2_2.webp", include_bytes!("../data/bundled/map/2_2.webp")),
+    ("2_3.webp", include_bytes!("../data/bundled/map/2_3.webp")),
+    ("3_0.webp", include_bytes!("../data/bundled/map/3_0.webp")),
+    ("3_1.webp", include_bytes!("../data/bundled/map/3_1.webp")),
+    ("3_2.webp", include_bytes!("../data/bundled/map/3_2.webp")),
+    ("3_3.webp", include_bytes!("../data/bundled/map/3_3.webp")),
+    ("4_0.webp", include_bytes!("../data/bundled/map/4_0.webp")),
+    ("4_1.webp", include_bytes!("../data/bundled/map/4_1.webp")),
+    ("4_2.webp", include_bytes!("../data/bundled/map/4_2.webp")),
+    ("4_3.webp", include_bytes!("../data/bundled/map/4_3.webp")),
+    ("5_0.webp", include_bytes!("../data/bundled/map/5_0.webp")),
+    ("5_1.webp", include_bytes!("../data/bundled/map/5_1.webp")),
+    ("5_2.webp", include_bytes!("../data/bundled/map/5_2.webp")),
+    ("5_3.webp", include_bytes!("../data/bundled/map/5_3.webp")),
+];
+
+/// Первый запуск на новом компьютере: если базы точек или карты нигде нет, кладём встроенные
+/// в папку приложения. Уже лежащие файлы не трогаем. Возвращает, что пришлось распаковать.
+pub fn ensure_bundled_data() -> Vec<&'static str> {
+    let mut done = vec![];
+    if find_data_file("markers_merged.csv").is_none() && find_data_file("markers_cleaned.csv").is_none() {
+        if std::fs::write(app_dir().join("markers_merged.csv"), BUNDLED_MARKERS).is_ok() {
+            done.push("markers_merged.csv");
+        }
+    }
+    if count_tiles(&map_tiles_dir()) < BUNDLED_TILES.len() {
+        let dir = map_tiles_write_dir();
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let mut ok = true;
+            for (name, bytes) in BUNDLED_TILES {
+                let p = dir.join(name);
+                if !p.is_file() {
+                    ok &= std::fs::write(&p, bytes).is_ok();
+                }
+            }
+            if ok {
+                done.push("map");
+            }
+        }
+    }
+    done
+}

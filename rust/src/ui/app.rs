@@ -170,6 +170,10 @@ impl App {
         theme::apply(&cc.egui_ctx);
         let cfg = Config::open_default();
         i18n::set_from_config(&cfg.data);
+        // новый компьютер: база точек и карта — из exe
+        for what in paths::ensure_bundled_data() {
+            crate::perf::log(&format!("распакованы встроенные данные: {what}"));
+        }
         let csv = cfg.data.get("data_file").and_then(Value::as_str).map(PathBuf::from).filter(|p| p.is_file())
             .or_else(|| paths::find_data_file("markers_merged.csv"))
             .or_else(|| paths::find_data_file("markers_cleaned.csv"));
