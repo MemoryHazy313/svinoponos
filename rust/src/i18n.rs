@@ -96,6 +96,7 @@ const DICT: &[(&str, &str)] = &[
     ("Посылки", "Parcels"),
     ("Сундуки, сейфы и загадки", "Chests, safes and puzzles"),
     ("Все награды", "All rewards"),
+    ("Неподтверждённые", "Unconfirmed"),
     // слои
     ("Поверхность", "Surface"),
     ("Канализация", "Sewer"),

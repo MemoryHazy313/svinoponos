@@ -14,6 +14,10 @@ use crate::{paths, py_round};
 pub const REF_W: f64 = 1920.0;
 pub const REF_H: f64 = 1080.0;
 pub const EFFICIENT: &str = "Эффективный способ сделать 100%";
+/// Маршрут из точек, которые никто не подтвердил: спорные у трекера и пропавшие с него.
+/// Во всех остальных маршрутах точки «пропала с трекера» не показываются, что бы ни стояло в фильтре статусов.
+pub const UNCONFIRMED: &str = "Неподтверждённые";
+pub const UNCONFIRMED_STATUSES: [&str; 2] = ["disputed", crate::importer::REMOVED_ON_TRACKER];
 pub const FULL_TYPES: [i64; 24] = [15, 101, 12, 14, 51, 7, 10, 5, 9, 48, 8, 53, 19, 104, 2, 3, 18, 4, 16, 17, 102, 49, 103, 50];
 pub const HOLD_CHOICES: [Option<i64>; 4] = [None, Some(100), Some(150), Some(200)];
 

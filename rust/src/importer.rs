@@ -1533,6 +1533,8 @@ pub fn update_from_browser_cache(base_csv: &Path, out_csv: &Path) -> Result<Repo
     let opts = Options {
         exploration_dir: Some(crate::paths::app_dir()),
         report_file: Some(out_csv.with_file_name("merge_report.txt")),
+        // пропавшие с трекера не удаляем, а прячем в маршрут «Неподтверждённые»
+        mark_removed_on_tracker: true,
         ..Options::default()
     };
     update_with(base_csv, out_csv, &opts)
@@ -1606,7 +1608,18 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
     let info = merge(&mut rows, &pts);
     if let Some((_, data)) = &src.tracker {
         rep.tracker_gone = tracker_gone(&rows[..orig.len()], data, info.attached.get("tracker"));
-        if opts.mark_removed_on_tracker {
+        // защита от неполного файла (обрезанный ответ в кэше, другая карта): если «пропала» заметная
+        // доля трекерных записей, ничего не помечаем — только перечисляем в отчёте
+        let from_tracker = orig.iter().filter(|r| r.get("sources").split(';').any(|s| s == "tracker")).count();
+        // (на маленьких базах — тесты, своя база — доля ничего не говорит)
+        let plausible = from_tracker < 200 || rep.tracker_gone.len() * 4 <= from_tracker;
+        if opts.mark_removed_on_tracker && !plausible {
+            lines.push(format!(
+                "Пропавших с трекера слишком много ({} из {}) — файл трекера, похоже, неполный; статусы не тронуты",
+                rep.tracker_gone.len(), from_tracker
+            ));
+        }
+        if opts.mark_removed_on_tracker && plausible {
             for g in &rep.tracker_gone {
                 if let Some(r) = rows.iter_mut().find(|r| r.id() == g.id) {
                     r.set("status", REMOVED_ON_TRACKER);
