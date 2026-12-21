@@ -34,8 +34,24 @@ read the game's rules yourself.
 3. Run `svinoponos.exe`.
 
 Requires 64-bit Windows 10 (2004 or newer) or 11. Nothing else to install: the markers database (1473 points,
-1256 of them rewards) and the city map are built into the app. On first launch it unpacks them into
-`%LOCALAPPDATA%\SvinoPonos`, where your settings and progress logs live too.
+1256 of them rewards) and the city map are built into the app. On first launch it unpacks them into the `data`
+folder next to `svinoponos.exe`, where your settings and progress logs live too.
+
+### Where the data lives
+
+Everything the app keeps is in the `data` folder next to the exe (next to `models`): `config.json` — settings,
+`markers_merged.csv` — the markers database, `map` — map tiles, `profiles` — your progress logs and their
+backups, plus `exploration.json`, `merge_report.txt` and the app log. You can open and edit these files in any
+text editor while the app is closed. Quick way to open the folder: "⋯" → "Open data folder".
+
+- If you extract the app somewhere it can't write without admin rights (for example `Program Files`), the data
+  goes to `%LOCALAPPDATA%\SvinoPonos` instead.
+- If an older version kept its data in `%LOCALAPPDATA%\SvinoPonos`, the new version copies it into `data` on
+  first launch. The old folder stays, with a `ПЕРЕЕХАЛО.txt` ("moved") file giving the new location — once you
+  have checked that everything is there, you can delete it.
+- To move the app to another PC together with your progress, just copy the whole app folder.
+- The `profiles` folder contains your UID (the file names are UIDs). Don't send it to anyone or share it
+  together with the app.
 
 ## Usage
 

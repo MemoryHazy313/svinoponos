@@ -149,7 +149,10 @@ impl App {
                 self.open_data(&p);
             }
         }
-        if ui.button(t!("Открыть папку с данными", "Open data folder")).clicked() {
+        if ui.button(t!("Открыть папку данных", "Open data folder"))
+            .on_hover_text(paths::app_dir().display().to_string())
+            .clicked()
+        {
             open_folder(&paths::app_dir());
         }
         if ui.button(t!("Обновить точки из кэша браузеров…", "Update points from browser cache…")).clicked() {

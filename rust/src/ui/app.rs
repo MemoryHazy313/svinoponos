@@ -237,6 +237,19 @@ impl App {
             shot_sent: false,
         };
         app.style = MarkerStyle::from_config(&app.cfg.data["marker_style"]);
+        // данные переехали из %LOCALAPPDATA% в data рядом с программой — сообщаем, как и о распаковке
+        if let Some(m) = paths::migration() {
+            crate::perf::log(&format!("данные перенесены: {} -> {}, файлов {}", m.from.display(), m.to.display(), m.copied));
+            for e in &m.errors {
+                crate::perf::log(&format!("перенос данных, ошибка: {e}"));
+            }
+            app.say(if m.errors.is_empty() {
+                tf!("Данные перенесены в {} (файлов: {})", "Data moved to {} ({} files)", m.to.display(), m.copied)
+            } else {
+                tf!("Данные перенесены в {} не полностью, ошибок: {} — см. журнал", "Data moved to {} with {} errors, see the log",
+                    m.to.display(), m.errors.len())
+            });
+        }
         if !app.cfg.data["wizard_done"].as_bool().unwrap_or(false) && app.opts.screenshot.is_none() {
             app.wizard = Some(0);
         }

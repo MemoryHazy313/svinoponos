@@ -63,7 +63,7 @@ static LOG: LazyLock<Mutex<Option<std::fs::File>>> = LazyLock::new(|| {
     Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
 });
 
-/// Строка в журнал %LOCALAPPDATA%\SvinoPonos\svinoponos_rust.log (свой файл, чтобы не мешать Python-версии).
+/// Строка в журнал svinoponos_rust.log в папке данных (свой файл, чтобы не мешать Python-версии).
 pub fn log(line: &str) {
     let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
     if let Some(f) = LOG.lock().unwrap().as_mut() {
