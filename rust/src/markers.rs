@@ -8,8 +8,11 @@ use regex::Regex;
 
 pub const REQUIRED: [&str; 5] = ["id", "x", "y", "zone", "type_id"];
 pub const SEWER_PREFIX: &str = "Канализация · ";
-pub const KNOWN_STATUSES: [&str; 6] = ["verified", "community", "disputed", "waiting", "site", "unknown"];
-pub const EXTRA_COLUMNS: [&str; 4] = ["sources", "gg_id", "wiki_id", "street"];
+/// `removed_on_tracker` — запись от трекера, которой там больше нет (ставит импорт по опции);
+/// в фильтры по умолчанию (navigation.statuses) не входит, поэтому в маршруты не попадает.
+pub const KNOWN_STATUSES: [&str; 7] = ["verified", "community", "disputed", "waiting", "site", "unknown", "removed_on_tracker"];
+/// `tracker_id` — номер точки трекера (колонка появилась позже; в старых csv её нет).
+pub const EXTRA_COLUMNS: [&str; 5] = ["sources", "gg_id", "wiki_id", "street", "tracker_id"];
 
 pub const CHEST_TYPES: [i64; 5] = [1, 2, 3, 4, 16];
 pub const SAFE_TYPES: [i64; 1] = [5];
@@ -293,7 +296,7 @@ fn absorb(kept: &mut Marker, dropped: &Marker) {
     if !src.is_empty() {
         kept.extra.insert("sources".into(), src.join(";"));
     }
-    for key in ["gg_id", "wiki_id", "street"] {
+    for key in ["gg_id", "wiki_id", "street", "tracker_id"] {
         if kept.extra.get(key).is_none_or(|v| v.is_empty()) {
             if let Some(v) = dropped.extra.get(key).filter(|v| !v.is_empty()) {
                 kept.extra.insert(key.into(), v.clone());

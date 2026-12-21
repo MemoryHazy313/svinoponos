@@ -87,7 +87,8 @@ F1–F24, цифровой блок и боковые кнопки мыши. К�
 Точки собраны из открытых карт сообщества:
 
 - [silverpalacetracker.com](https://silverpalacetracker.com) — исходная база;
-- [silverpalace.gg](https://silverpalace.gg) — точки, улицы и тайлы карты;
+- [silverpalace.gg](https://silverpalace.gg) — раньше: точки, улицы и тайлы карты. Сейчас программа его не читает, но
+  то, что уже было с него взято, осталось в базе;
 - [silverpalacegame.wiki](https://silverpalacegame.wiki) — точки и этажи канализации;
 - [silverpalace.life](https://silverpalace.life) — коды сейфов и задания «Исследования города».
 

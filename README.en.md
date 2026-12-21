@@ -87,7 +87,8 @@ Tip: don't share your profiles or screenshots where your UID is visible.
 The points are gathered from open community maps:
 
 - [silverpalacetracker.com](https://silverpalacetracker.com) — the base data;
-- [silverpalace.gg](https://silverpalace.gg) — points, streets and map tiles;
+- [silverpalace.gg](https://silverpalace.gg) — earlier: points, streets and map tiles. The app no longer reads it, but
+  what was already taken from it stays in the database;
 - [silverpalacegame.wiki](https://silverpalacegame.wiki) — points and sewer floors;
 - [silverpalace.life](https://silverpalace.life) — safe codes and "City exploration" tasks.
 

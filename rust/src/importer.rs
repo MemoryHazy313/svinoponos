@@ -2,16 +2,19 @@
 //!
 //! Перенос `svinoponos/importer.py`. Программа сама в сеть не ходит: страницы и данные сайтов берутся
 //! из кэша браузеров (см. `browser_cache`), то есть пользователь должен был открыть их сам.
-//! * silverpalace.gg/map — точки зашиты в JS-чанк карты (`/_nuxt/*.js`); координаты сайта = наши + 2048.
+//! * silverpalace.gg/map — больше не читается (убран из источников); точки, gg_id и улицы, сведённые с него
+//!   раньше, остаются в базе. Разбор чанка `gg_points` (координаты сайта = наши + 2048) — только для проверок.
 //! * silverpalacegame.wiki/tools/interactive-map — `/data/map/city.json`: этажи (город + канализации),
 //!   точки [id, категория, nx, ny], координаты = (nx·6144, ny·4096). Номера 6000000000000+N = точка N трекера.
 //! * silverpalace.life/database/exploration — коды сейфов по районам (без координат) и таблица исследования.
 //! * silverpalacetracker.com — robots.txt запрещает программам доступ к /api/, поэтому только то,
 //!   что уже лежит в кэше после просмотра в браузере, или файл, сохранённый пользователем.
 //!
-//! Сведение: точка источника привязывается к записи базы по явной ссылке (тот же номер трекера или уже
-//! сохранённый id источника), иначе по группе типа и расстоянию до MATCH_RADIUS. Подсказки и слой
-//! пользователя не перезаписываются.
+//! Сведение: точка источника привязывается к записи базы по явной ссылке (тот же номер трекера в колонке
+//! tracker_id или уже сохранённый id источника), иначе по группе типа и расстоянию до MATCH_RADIUS.
+//! Подсказки пользователя не перезаписываются; id существующих записей не меняются (на них ссылаются
+//! журналы пользователей). Записи от трекера, пропавшие с него, только перечисляются в отчёте
+//! (или помечаются статусом по `Options::mark_removed_on_tracker`), но не удаляются.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -27,16 +30,26 @@ use crate::browser_cache::{self, CachedResponse};
 pub const MATCH_RADIUS: f64 = 8.0;
 /// Сундук того же типа ближе этого — та же точка (у сайтов бывает два id на один сундук).
 pub const SAME_SPOT: f64 = 1.0;
+/// Сундук трекера без пары в MATCH_RADIUS сводится с единственной свободной записью-сундуком того же
+/// слоя не дальше этого (трекер 4085 и запись сайтов 3853 — один сундук в 8.5 ед., типы у сайтов и
+/// трекера перепутаны с соседним 2064). Только для трекера: у сайтов между собой такого не встречалось.
+pub const CHEST_FAR: f64 = 12.0;
 const CHEST_TYPES: [i64; 5] = [1, 2, 3, 4, 16];
 pub const MAP_W: f64 = 6144.0;
 pub const MAP_H: f64 = 4096.0;
 pub const GG_OFFSET: f64 = 2048.0;
 pub const TRACKER_ID_BASE: i64 = 6_000_000_000_000;
 
-pub const FIELDS: [&str; 16] = [
+/// `tracker_id` — номер точки трекера. Раньше номером служил сам id записи, но номера трекера
+/// дошли до id, которые импорт выдавал записям с сайтов, поэтому номер хранится отдельно
+/// (у старых баз без колонки он восстанавливается из id, см. `parse_rows`).
+pub const FIELDS: [&str; 17] = [
     "id", "x", "y", "z", "zone", "type_id", "type_ru", "status", "hint", "note", "type_en", "layer", "sources",
-    "gg_id", "wiki_id", "street",
+    "gg_id", "wiki_id", "street", "tracker_id",
 ];
+
+/// Статус записи, которой на трекере больше нет (или там теперь другой тип) — см. `Options::mark_removed_on_tracker`.
+pub const REMOVED_ON_TRACKER: &str = "removed_on_tracker";
 
 /// Шаблоны адресов в кэше (начало URL без схемы).
 pub const PAT_GG: &str = "silverpalace.gg/_nuxt/";
@@ -44,7 +57,10 @@ pub const PAT_WIKI_JSON: &str = "silverpalacegame.wiki/data/map/city.json";
 pub const PAT_WIKI_JS: &str = "silverpalacegame.wiki/_astro/";
 pub const PAT_LIFE: &str = "silverpalace.life/database/exploration";
 pub const PAT_TRACKER: &str = "silverpalacetracker.com/api/map/silvernia/markers.json";
-pub const PATTERNS: [&str; 5] = [PAT_GG, PAT_WIKI_JSON, PAT_WIKI_JS, PAT_LIFE, PAT_TRACKER];
+/// silverpalace.gg больше не читается (владелец убрал его из источников): уже сведённые с него точки,
+/// gg_id и улицы в базе остаются, новых данных с него нет. Разбор чанка (`gg_points`) оставлен для
+/// проверок сведения на старых наборах данных.
+pub const PATTERNS: [&str; 4] = [PAT_WIKI_JSON, PAT_WIKI_JS, PAT_LIFE, PAT_TRACKER];
 
 /// Радиус сведения: по типу, иначе по группе, иначе MATCH_RADIUS (как TYPE_RADIUS / GROUP_RADIUS в Python).
 pub fn match_radius(type_id: i64, group: &str) -> f64 {
@@ -81,6 +97,10 @@ const T: &[(&str, i64, &str, &str)] = &[
     ("pkg", 17, "Посылка", "Lost Packages"), ("postbox", 18, "Почтовый ящик", "Postbox"),
     ("volta", 19, "Контейнер вольтацеллов", "Voltacell Containment"), ("doc", 21, "Документы и записки", "Documents & Notes"),
     ("errand", 26, "Поручения", "City Errands"), ("spino", 48, "Активация спинотрода", "Spinotrode Reactivation"),
+    // есть в базе только с трекера (номер категории трекера = type_id)
+    ("picture", 22, "Картины", "Pictures"), ("gate", 59, "Электрический затвор", "Mislocked Electric Gate Override"),
+    ("oldtale", 60, "Старые истории", "Old Tales"), ("untold", 61, "Нераскрытые дела", "Untold Cases"),
+    ("evidence", 64, "Улики", "Evidence"),
     ("patrol", 49, "Совместный патруль", "Joint Patrol"), ("nightmare", 50, "Коллективные кошмары", "Collective Nightmares"),
     ("tide", 51, "Порча", "Corrupting Tide"), ("ruins", 53, "Реставрация руин", "Ruins Restoration"),
     ("pin", 101, "Аднотация", "Cognito Pin"), ("gossip", 102, "Уличные слухи", "Streetside Gossip"),
@@ -474,28 +494,96 @@ pub fn wiki_points(data: &Value, cats: &[String], items: bool, unknown: &mut Cou
 
 // ---------------------------------------------------------------------- трекер (кэш или файл)
 
-pub fn tracker_points(raw: &Value, unknown: &mut Counter) -> Vec<Point> {
+/// Категории трекера → наш ключ из T, по slug категории (номера категорий трекер уже менял:
+/// категория 1 «treasure» была сундуком без уточнения, а стала «Resource Recycle» — родителем
+/// сундуков с одной своей точкой; поэтому slug «treasure» сюда не входит и такие точки пропускаются).
+/// Наши type_id при этом не меняются: они записаны в базе и журналах пользователей.
+const TRACKER_SLUG: [(&str, &str); 29] = [
+    ("basic-chest", "basic"), ("fine-chest", "fine"), ("luxury-chest", "luxury"), ("balloon", "festive"),
+    ("festive-chest", "festive"), ("lockbox", "lockbox"), ("wallborne-maze", "maze"),
+    ("lighting-recalibration", "light"), ("streetscape-recreation", "street"), ("grid-shutdown", "grid"),
+    ("contamination-clearance", "contam"), ("rescue-hostages", "hostage"), ("powerful-adversary", "adversary"),
+    ("lost-package", "pkg"), ("mailbox", "postbox"), ("voltacell", "volta"), ("document", "doc"),
+    ("city-errands", "errand"), ("spinotroder-reactivation", "spino"), ("spinotrode-reactivation", "spino"),
+    ("joint-patrol", "patrol"), ("collective-nightmares", "nightmare"), ("corrupting-tide", "tide"),
+    ("ruins-restoration", "ruins"), ("pictures", "picture"), ("mislocked-electric-gate-override", "gate"),
+    ("old-tales", "oldtale"), ("untold-cases", "untold"), ("evidence", "evidence"),
+];
+// Не сводятся (пропускаются, как незнакомые): категории трекера, чьи типы у нас есть только с сайтов —
+// streetside-gossip, teleporter (Cognito Pin), special-response, feline-breakout, shop, landmark,
+// sewer-entrance: точки трекера расходятся с точками сайтов до 25+ ед. (слухи), при радиусе 8 дали бы
+// десятки дублей; ресурсы (gold-mistletoe, can-conch, electrified-core, whitesand, ounce, materials) —
+// тысячи точек, сверку с сайтами никто не проверял. Подключать — вместе со своим радиусом сведения.
+
+/// Старые выгрузки трекера без slug у категорий: номер категории совпадал с нашим type_id.
+/// Категории 1 здесь нет — по номеру её не отличить от нынешней «Resource Recycle»; 22, 59–61, 64
+/// по номеру не сводились и раньше.
+const TRACKER_LEGACY_IDS: [i64; 22] = [2, 3, 4, 5, 7, 8, 9, 10, 12, 14, 15, 16, 17, 18, 19, 21, 26, 48, 49, 50, 51, 53];
+
+/// Категория трекера: название (en) и наш ключ (None — нашего типа нет, точки пропускаются).
+#[derive(Debug, Clone, Default)]
+pub struct TrackerCategory {
+    pub name: String,
+    pub key: Option<&'static str>,
+}
+
+/// Категории из markers.json трекера: по slug, если он есть, иначе по старому номеру.
+pub fn tracker_categories(raw: &Value) -> HashMap<i64, TrackerCategory> {
+    let mut out = HashMap::new();
+    for c in raw.get("categories").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(id), true) = (c.get("id").and_then(json_int), c.is_object()) else { continue };
+        let name = match c.get("name") {
+            Some(Value::Object(o)) => json_truthy(o.get("en")).map(json_py_str),
+            other => json_truthy(other).map(json_py_str),
+        }
+        .unwrap_or_default();
+        let key = match c.get("slug").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            Some(slug) => TRACKER_SLUG.iter().find(|s| s.0 == slug).map(|s| s.1),
+            None => legacy_key(id),
+        };
+        out.insert(id, TrackerCategory { name, key });
+    }
+    out
+}
+
+fn legacy_key(cat: i64) -> Option<&'static str> {
+    TRACKER_LEGACY_IDS.contains(&cat).then(|| T.iter().find(|r| r.1 == cat).map(|r| r.0)).flatten()
+}
+
+/// Все точки трекера: номер → номер категории (и пропущенные, и отфильтрованные) — для сверки
+/// записей базы, которые на трекере пропали или сменили тип.
+pub fn tracker_catalog(raw: &Value) -> HashMap<i64, i64> {
     let empty = Vec::new();
     let markers = match raw {
         Value::Object(o) => o.get("markers").and_then(Value::as_array).unwrap_or(&empty),
         Value::Array(a) => a,
         _ => &empty,
     };
-    let mut names: HashMap<i64, String> = HashMap::new();
-    for c in raw.get("categories").and_then(Value::as_array).into_iter().flatten() {
-        if let (Some(id), true) = (c.get("id").and_then(json_int), c.is_object()) {
-            let nm = c.get("name");
-            let s = match nm {
-                Some(Value::Object(o)) => json_truthy(o.get("en")).map(json_py_str),
-                other => json_truthy(other).map(json_py_str),
-            };
-            names.insert(id, s.unwrap_or_default());
-        }
-    }
+    markers
+        .iter()
+        .filter_map(|m| {
+            let id = m.get("id").and_then(json_int)?;
+            Some((id, json_truthy(m.get("category")).and_then(json_int).unwrap_or(0)))
+        })
+        .collect()
+}
+
+pub fn tracker_points(raw: &Value, items: bool, unknown: &mut Counter) -> Vec<Point> {
+    let empty = Vec::new();
+    let markers = match raw {
+        Value::Object(o) => o.get("markers").and_then(Value::as_array).unwrap_or(&empty),
+        Value::Array(a) => a,
+        _ => &empty,
+    };
+    let cats = tracker_categories(raw);
     let mut out = Vec::new();
     for m in markers {
         let cat = json_truthy(m.get("category")).and_then(json_int).unwrap_or(0);
-        let key = T.iter().find(|r| r.1 == cat).map(|r| r.0);
+        // категория без описания в файле — по старому номеру
+        let key = match cats.get(&cat) {
+            Some(c) => c.key,
+            None => legacy_key(cat),
+        };
         let hint = match json_truthy(m.get("description")) {
             None => String::new(),
             Some(Value::Object(d)) => json_truthy(d.get("ru")).or(json_truthy(d.get("en"))).map(json_py_str).unwrap_or_default(),
@@ -510,10 +598,13 @@ pub fn tracker_points(raw: &Value, unknown: &mut Counter) -> Vec<Point> {
             hint
         };
         let Some(key) = key else {
-            let nm = names.get(&cat).cloned().unwrap_or_default();
+            let nm = cats.get(&cat).map(|c| c.name.clone()).unwrap_or_default();
             bump(unknown, format!("tracker:{cat} {nm}").trim().to_string());
             continue;
         };
+        if BULK.contains(&key) && !items {
+            continue;
+        }
         let (Some(id), Some(x), Some(y)) =
             (m.get("id"), m.get("x").and_then(json_f64), m.get("y").and_then(json_f64)) else { continue };
         let Some(link) = json_int(id) else { continue };
@@ -521,8 +612,10 @@ pub fn tracker_points(raw: &Value, unknown: &mut Counter) -> Vec<Point> {
             None | Some(Value::Null) => None,
             Some(s) => Some(json_py_str(s)),
         };
-        if let Some(mut p) = point("tracker", json_py_str(id), key, x, y, "surface", "", &hint, "", Some(link), status) {
-            if let Some(n) = names.get(&cat).filter(|n| !n.is_empty()) {
+        // level — slug этажа канализации (map.underground), у поверхности null
+        let layer = if json_truthy(m.get("level")).is_some() { "sewer" } else { "surface" };
+        if let Some(mut p) = point("tracker", json_py_str(id), key, x, y, layer, "", &hint, "", Some(link), status) {
+            if let Some(n) = cats.get(&cat).map(|c| &c.name).filter(|n| !n.is_empty()) {
                 p.type_en = n.clone();
             }
             out.push(p);
@@ -616,7 +709,7 @@ pub fn life_exploration(html: &str) -> serde_json::Map<String, Value> {
 
 /// Строка markers_*.csv в порядке FIELDS.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Row(pub [String; 16]);
+pub struct Row(pub [String; 17]);
 
 fn fi(name: &str) -> usize {
     FIELDS.iter().position(|f| *f == name).expect("поле")
@@ -670,6 +763,10 @@ pub fn parse_rows(text: &str) -> Result<Vec<Row>, String> {
         if row.get("sources").is_empty() {
             row.set("sources", if id < 100000 { "tracker" } else { "local" });
         }
+        // базы до колонки tracker_id: запись, пришедшая с трекера (он первый в sources), имела id = номер трекера
+        if row.get("tracker_id").is_empty() && row.get("sources").split(';').next() == Some("tracker") {
+            row.set("tracker_id", id.to_string());
+        }
         rows.push(row);
     }
     Ok(rows)
@@ -702,6 +799,13 @@ pub struct MergeInfo {
     pub stats: Counter,
     /// индексы добавленных строк
     pub added: Vec<usize>,
+    /// индексы строк, к которым привязалась хотя бы одна точка источника (по источникам)
+    pub attached: HashMap<&'static str, HashSet<usize>>,
+}
+
+/// Номер трекера записи (колонка tracker_id).
+fn tracker_no(r: &Row) -> Option<i64> {
+    r.get("tracker_id").trim().parse().ok()
 }
 
 fn cell(x: f64, y: f64) -> (i64, i64) {
@@ -804,11 +908,15 @@ pub fn assign_pairs(cand: &[(f64, usize, i64)], limit: usize) -> Vec<(usize, i64
 
 /// Сведение точек источников с базой (как `merge` в Python):
 /// источники по очереди (silverpalace.gg, tracker, wiki); внутри источника —
-/// 1) явная ссылка или уже сохранённый id этого источника;
+/// 1) явная ссылка или уже сохранённый id этого источника; номер трекера ищется только в колонке
+///    tracker_id (не среди id записей: id записей с сайтов совпадают с новыми номерами трекера)
+///    и только у записи той же группы типа — если на трекере под этим номером теперь другой объект,
+///    точка сводится по расстоянию;
 /// 2) копия точки трекера у вики (6000000000000+N) рядом с обычной точкой вики того же вида — пропуск;
 /// 3) по расстоянию один-к-одному (`assign_pairs`), кандидаты без СВОЕГО id этого источника;
 /// 4) сундук того же типа ближе SAME_SPOT — та же точка (второй id сайта);
-/// 5) остальное — новые записи.
+/// 5) остальное — новые записи. Id существующих записей не меняются; новая запись трекера получает
+///    id = номер трекера, если он свободен, иначе следующий свободный id (номер — в tracker_id).
 pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
     let mut by_id: HashMap<i64, usize> = HashMap::new();
     let mut by_src: HashMap<(String, String), usize> = HashMap::new();
@@ -824,6 +932,14 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
     for (i, r) in rows.iter().enumerate() {
         if !r.get("wiki_id").is_empty() {
             by_src.insert(("wiki".into(), r.get("wiki_id").into()), i);
+        }
+    }
+    // номер трекера → записи (их может быть несколько: старая запись могла сохранить номер,
+    // под которым на трекере теперь другой объект)
+    let mut by_tracker: HashMap<i64, Vec<usize>> = HashMap::new();
+    for (i, r) in rows.iter().enumerate() {
+        if let Some(n) = tracker_no(r) {
+            by_tracker.entry(n).or_default().push(i);
         }
     }
     for (i, r) in rows.iter().enumerate() {
@@ -844,15 +960,18 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
         out
     }
     let mut claimed: HashMap<&str, HashSet<i64>> = HashMap::new();
+    let mut attached: HashMap<&'static str, HashSet<usize>> = HashMap::new();
     let mut next_id = by_id.keys().max().copied().unwrap_or(0) + 1;
     let mut stats = Counter::new();
     let mut added = Vec::new();
 
     let attach = |rows: &mut Vec<Row>, bi: usize, p: &Point, claimed: &mut HashMap<&'static str, HashSet<i64>>,
-                  by_src: &mut HashMap<(String, String), usize>, stats: &mut Counter| {
+                  by_src: &mut HashMap<(String, String), usize>, by_tracker: &mut HashMap<i64, Vec<usize>>,
+                  attached: &mut HashMap<&'static str, HashSet<usize>>, stats: &mut Counter| {
         let src = p.source;
         let b = &mut rows[bi];
         claimed.entry(src).or_default().insert(b.id());
+        attached.entry(src).or_default().insert(bi);
         let mut srcs: Vec<String> = b.get("sources").split(';').filter(|s| !s.is_empty()).map(str::to_string).collect();
         if !srcs.iter().any(|s| s == src) {
             srcs.push(src.to_string());
@@ -879,10 +998,27 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
                 }
             }
             "tracker" => {
+                if b.get("tracker_id") != p.sid {
+                    if !b.get("tracker_id").is_empty() {
+                        // прежнего номера на трекере нет (или под ним другой объект) — точка сведена по месту
+                        bump(stats, "tracker: номер точки сменился");
+                    }
+                    b.set("tracker_id", p.sid.clone());
+                    if let Some(n) = p.link_id {
+                        by_tracker.entry(n).or_default().push(bi);
+                    }
+                }
                 if let Some(st) = p.status.as_deref().filter(|s| !s.is_empty() && *s != b.get("status")) {
                     let old = if b.get("status").is_empty() { "—" } else { b.get("status") };
                     bump(stats, format!("tracker: статус {old} → {st}"));
                     b.set("status", st);
+                } else if b.get("status") == REMOVED_ON_TRACKER {
+                    // точка вернулась на трекер без статуса
+                    b.set("status", "site");
+                }
+                if p.layer == "sewer" && b.get("layer") != "sewer" {
+                    bump(stats, "tracker: слой исправлен на канализацию");
+                    b.set("layer", "sewer");
                 }
             }
             _ => {}
@@ -899,16 +1035,23 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
         sorted.sort_by(|a, b| a.sid.cmp(&b.sid));
         let mut todo: Vec<&Point> = Vec::new();
         for p in sorted {
-            let mut base = p.link_id.and_then(|l| by_id.get(&l).copied());
+            let g = match_group(p.type_id);
+            let mut base = None;
+            if let Some(l) = p.link_id {
+                let linked = by_tracker.get(&l).map(Vec::as_slice).unwrap_or_default();
+                base = linked.iter().copied().find(|&ri| match_group(rows[ri].type_id()) == g);
+                if base.is_none() && !linked.is_empty() {
+                    bump(&mut stats, format!("{src}: номер трекера у записи другого типа, сведение по месту"));
+                }
+            }
             if base.is_none() {
                 base = by_src.get(&(src.to_string(), p.sid.clone())).copied();
             }
             if let Some(bi) = base {
-                attach(rows, bi, p, &mut claimed, &mut by_src, &mut stats);
+                attach(rows, bi, p, &mut claimed, &mut by_src, &mut by_tracker, &mut attached, &mut stats);
                 continue;
             }
             if src == "wiki" && p.link_id.is_some() {
-                let g = match_group(p.type_id);
                 let copy = own.iter().any(|q| {
                     !std::ptr::eq(*q, p) && q.link_id.is_none() && match_group(q.type_id) == g
                         && (q.x - p.x).hypot(q.y - p.y) <= SAME_SPOT
@@ -952,7 +1095,43 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
         for (i, rid) in assign_pairs(&cand, 200_000) {
             done.insert(i);
             let bi = by_id[&rid];
-            attach(rows, bi, todo[i], &mut claimed, &mut by_src, &mut stats);
+            attach(rows, bi, todo[i], &mut claimed, &mut by_src, &mut by_tracker, &mut attached, &mut stats);
+        }
+        // оставшиеся сундуки трекера — до CHEST_FAR, только если пара однозначна с обеих сторон
+        let mut far: Vec<(usize, usize)> = Vec::new();
+        if src == "tracker" {
+            let cl = claimed.entry(src).or_default();
+            for (i, p) in todo.iter().enumerate() {
+                if done.contains(&i) || !CHEST_TYPES.contains(&p.type_id) {
+                    continue;
+                }
+                let free: Vec<usize> = near(&grid, p.x, p.y, CHEST_FAR)
+                    .into_iter()
+                    .filter(|&ri| {
+                        let r = &rows[ri];
+                        let (rx, ry) = r.xy();
+                        CHEST_TYPES.contains(&r.type_id()) && !cl.contains(&r.id()) && r.get("layer") == p.layer
+                            && field.is_none_or(|f| r.get(f).is_empty())
+                            && (rx - p.x).hypot(ry - p.y) <= CHEST_FAR
+                    })
+                    .collect();
+                if let [ri] = free[..] {
+                    far.push((i, ri));
+                }
+            }
+        }
+        for &(i, ri) in &far {
+            let p = todo[i];
+            let rival = todo.iter().enumerate().any(|(j, q)| {
+                let (rx, ry) = rows[ri].xy();
+                j != i && !done.contains(&j) && CHEST_TYPES.contains(&q.type_id) && (rx - q.x).hypot(ry - q.y) <= CHEST_FAR
+            });
+            if rival {
+                continue;
+            }
+            done.insert(i);
+            bump(&mut stats, format!("{src}: сундук сведён по месту дальше {MATCH_RADIUS} ед."));
+            attach(rows, ri, p, &mut claimed, &mut by_src, &mut by_tracker, &mut attached, &mut stats);
         }
         for (i, p) in todo.iter().enumerate() {
             if done.contains(&i) {
@@ -977,15 +1156,32 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
                     srcs.push(src.to_string());
                     r.set("sources", srcs.join(";"));
                 }
+                if src == "tracker" {
+                    if r.get("tracker_id").is_empty() {
+                        r.set("tracker_id", p.sid.clone());
+                    }
+                    if let Some(n) = p.link_id {
+                        by_tracker.entry(n).or_default().push(si);
+                    }
+                }
                 by_src.insert((src.to_string(), p.sid.clone()), si);
+                attached.entry(src).or_default().insert(si);
                 continue;
             }
-            // новая точка
-            let new_id = if src == "tracker" {
-                p.sid.parse().unwrap_or(next_id)
-            } else {
-                next_id += 1;
-                next_id - 1
+            // новая точка; id существующих записей не трогаем, занятые id не выдаём
+            let own_no = if src == "tracker" { p.link_id.filter(|n| *n > 0 && !by_id.contains_key(n)) } else { None };
+            let new_id = match own_no {
+                Some(n) => n,
+                None => {
+                    if src == "tracker" && p.link_id.is_some() {
+                        bump(&mut stats, "tracker: номер занят записью с сайта, новой записи выдан свободный id");
+                    }
+                    while by_id.contains_key(&next_id) {
+                        next_id += 1;
+                    }
+                    next_id += 1;
+                    next_id - 1
+                }
             };
             let dist = district_csv(&p.district);
             let sewer = p.layer == "sewer";
@@ -1015,18 +1211,55 @@ pub fn merge(rows: &mut Vec<Row>, pts: &[Point]) -> MergeInfo {
                 if src == "silverpalace.gg" { p.sid.clone() } else { String::new() },
                 if src == "wiki" { p.sid.clone() } else { String::new() },
                 p.street.clone(),
+                if src == "tracker" { p.sid.clone() } else { String::new() },
             ]);
             rows.push(row);
             let ni = rows.len() - 1;
             by_id.insert(new_id, ni);
             by_src.insert((src.to_string(), p.sid.clone()), ni);
+            if let (true, Some(n)) = (src == "tracker", p.link_id) {
+                by_tracker.entry(n).or_default().push(ni);
+            }
             grid.entry(cell(p.x, p.y)).or_default().push(ni);
             claimed.entry(src).or_default().insert(new_id);
+            attached.entry(src).or_default().insert(ni);
             added.push(ni);
             bump(&mut stats, format!("{src}: добавлено"));
         }
     }
-    MergeInfo { stats, added }
+    MergeInfo { stats, added, attached }
+}
+
+/// Записи базы с номером трекера, к которым при сведении не привязалась ни одна точка трекера:
+/// номера на трекере нет или под ним теперь точка другой группы типа. Записи, чья точка просто
+/// отфильтрована (предметы без `items`), сюда не попадают.
+pub fn tracker_gone(rows: &[Row], raw: &Value, attached: Option<&HashSet<usize>>) -> Vec<TrackerGone> {
+    let catalog = tracker_catalog(raw);
+    if catalog.is_empty() {
+        return Vec::new(); // пустой или чужой файл — не повод считать все записи пропавшими
+    }
+    let cats = tracker_categories(raw);
+    let mut out = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let Some(no) = tracker_no(r) else { continue };
+        if attached.is_some_and(|a| a.contains(&i)) {
+            continue;
+        }
+        let now = match catalog.get(&no) {
+            None => None,
+            Some(cat) => {
+                let c = cats.get(cat);
+                let key = c.map(|c| c.key).unwrap_or_else(|| legacy_key(*cat));
+                let same_name = c.is_some_and(|c| !c.name.is_empty() && c.name.eq_ignore_ascii_case(r.get("type_en")));
+                if same_name || key.and_then(t).is_some_and(|k| match_group(k.1) == match_group(r.type_id())) {
+                    continue; // тот же тип, точка лишь отфильтрована или не сводится
+                }
+                Some(c.map(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("категория {cat}")))
+            }
+        };
+        out.push(TrackerGone { id: r.id(), tracker_id: no, type_ru: r.get("type_ru").to_string(), now });
+    }
+    out
 }
 
 /// Новым точкам без района (вики) — район ближайшей точки базы.
@@ -1211,12 +1444,7 @@ pub fn pick_sources(responses: &[CachedResponse]) -> Sources {
     let mut s = Sources::default();
     for r in responses {
         let m = |p: &str| browser_cache::url_matches(&r.url, &[p]);
-        if s.gg.is_none() && m(PAT_GG) {
-            let text = r.text();
-            if gg_is_bundle(&text) {
-                s.gg = Some((found("silverpalace.gg", r), text));
-            }
-        } else if s.wiki.is_none() && m(PAT_WIKI_JSON) {
+        if s.wiki.is_none() && m(PAT_WIKI_JSON) {
             if let Ok(v) = serde_json::from_slice::<Value>(&r.body) {
                 if v.get("floors").is_some_and(Value::is_array) {
                     s.wiki = Some((found("silverpalacegame.wiki", r), v));
@@ -1252,6 +1480,19 @@ pub struct Options {
     pub exploration_dir: Option<PathBuf>,
     /// куда записать текст отчёта (None — не писать)
     pub report_file: Option<PathBuf>,
+    /// записи базы с трекера, которых на трекере больше нет (или там под их номером другой тип),
+    /// пометить статусом REMOVED_ON_TRACKER (записи не удаляются; по умолчанию — только список в отчёте)
+    pub mark_removed_on_tracker: bool,
+}
+
+/// Запись базы от трекера, которой на трекере больше нет в прежнем виде.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackerGone {
+    pub id: i64,
+    pub tracker_id: i64,
+    pub type_ru: String,
+    /// None — номера на трекере нет; Some(название) — под номером теперь точка этой категории
+    pub now: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1270,6 +1511,8 @@ pub struct Report {
     pub unknown: Counter,
     pub backup: Option<PathBuf>,
     pub exploration_saved: bool,
+    /// записи от трекера, пропавшие с трекера или сменившие там тип (пусто, если трекера не было)
+    pub tracker_gone: Vec<TrackerGone>,
     /// полный текст отчёта по строкам
     pub lines: Vec<String>,
 }
@@ -1289,6 +1532,8 @@ pub fn update_from_browser_cache(base_csv: &Path, out_csv: &Path) -> Result<Repo
     let opts = Options {
         exploration_dir: Some(crate::paths::app_dir()),
         report_file: Some(out_csv.with_file_name("merge_report.txt")),
+        // пропавшие с трекера не удаляем, а прячем в маршрут «Неподтверждённые»
+        mark_removed_on_tracker: true,
         ..Options::default()
     };
     update_with(base_csv, out_csv, &opts)
@@ -1313,10 +1558,10 @@ pub fn update_with(base_csv: &Path, out_csv: &Path, opts: &Options) -> Result<Re
 pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts: &Options) -> Result<Report, String> {
     if src.is_empty() {
         return Err(crate::t!(
-            "В кэше браузеров нет данных сайтов карт. Откройте в браузере silverpalace.gg/map, \
+            "В кэше браузеров нет данных сайтов карт. Откройте в браузере silverpalacetracker.com, \
              silverpalacegame.wiki/tools/interactive-map и silverpalace.life/database/exploration, \
              дождитесь загрузки карты и повторите.",
-            "No map-site data was found in your browser caches. Open silverpalace.gg/map, \
+            "No map-site data was found in your browser caches. Open silverpalacetracker.com, \
              silverpalacegame.wiki/tools/interactive-map and silverpalace.life/database/exploration in a browser, \
              wait for the map to load and try again."
         )
@@ -1334,8 +1579,6 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
         rep.points.insert(f.source.clone(), got.len());
         rep.sources.push(f.clone());
         pts.extend(got);
-    } else {
-        lines.push("silverpalace.gg: нет в кэше (откройте silverpalace.gg/map в браузере)".into());
     }
     if let Some((f, data)) = &src.wiki {
         let cats: Vec<String> =
@@ -1349,7 +1592,7 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
         lines.push("silverpalacegame.wiki: нет в кэше (откройте silverpalacegame.wiki/tools/interactive-map)".into());
     }
     if let Some((f, data)) = &src.tracker {
-        let got = tracker_points(data, &mut unknown);
+        let got = tracker_points(data, opts.items, &mut unknown);
         lines.push(format!("silverpalacetracker.com: {} точек ({})", got.len(), from(f)));
         rep.points.insert(f.source.clone(), got.len());
         rep.sources.push(f.clone());
@@ -1360,6 +1603,27 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
     let orig = rows.clone();
     rep.base_count = rows.len();
     let info = merge(&mut rows, &pts);
+    if let Some((_, data)) = &src.tracker {
+        rep.tracker_gone = tracker_gone(&rows[..orig.len()], data, info.attached.get("tracker"));
+        // защита от неполного файла (обрезанный ответ в кэше, другая карта): если «пропала» заметная
+        // доля трекерных записей, ничего не помечаем — только перечисляем в отчёте
+        let from_tracker = orig.iter().filter(|r| r.get("sources").split(';').any(|s| s == "tracker")).count();
+        // (на маленьких базах — тесты, своя база — доля ничего не говорит)
+        let plausible = from_tracker < 200 || rep.tracker_gone.len() * 4 <= from_tracker;
+        if opts.mark_removed_on_tracker && !plausible {
+            lines.push(format!(
+                "Пропавших с трекера слишком много ({} из {}) — файл трекера, похоже, неполный; статусы не тронуты",
+                rep.tracker_gone.len(), from_tracker
+            ));
+        }
+        if opts.mark_removed_on_tracker && plausible {
+            for g in &rep.tracker_gone {
+                if let Some(r) = rows.iter_mut().find(|r| r.id() == g.id) {
+                    r.set("status", REMOVED_ON_TRACKER);
+                }
+            }
+        }
+    }
     let fixed = fill_districts(&mut rows);
 
     if let Some((f, html)) = &src.life {
@@ -1432,6 +1696,26 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
     if !unknown.is_empty() {
         lines.push(format!("Незнакомые категории (пропущены): {}", py_dict(&unknown)));
     }
+    if !rep.tracker_gone.is_empty() {
+        let gone = rep.tracker_gone.iter().filter(|g| g.now.is_none()).count();
+        lines.push(format!(
+            "\nЕсть в базе от трекера, но на трекере пропали ({gone}) или сменили тип ({}){}:",
+            rep.tracker_gone.len() - gone,
+            if opts.mark_removed_on_tracker {
+                format!(" — помечены статусом {REMOVED_ON_TRACKER}")
+            } else {
+                " — оставлены как есть".into()
+            }
+        ));
+        for g in &rep.tracker_gone {
+            let now = match &g.now {
+                None => "удалена с трекера".to_string(),
+                Some(n) => format!("на трекере теперь «{n}»"),
+            };
+            let no = if g.tracker_id == g.id { String::new() } else { format!(" (номер трекера {})", g.tracker_id) };
+            lines.push(format!("  #{}{no} {}: {now}", g.id, g.type_ru));
+        }
+    }
     let mut by_type: BTreeMap<String, usize> = BTreeMap::new();
     for &i in &info.added {
         *by_type.entry(rows[i].get("type_en").to_string()).or_insert(0) += 1;
@@ -1443,6 +1727,9 @@ pub fn update_from_sources(base_csv: &Path, out_csv: &Path, src: &Sources, opts:
         }
     }
     rep.stats = info.stats;
+    for g in &rep.tracker_gone {
+        bump(&mut rep.stats, if g.now.is_none() { "tracker: нет на трекере" } else { "tracker: на трекере сменила тип" });
+    }
     rep.unknown = unknown;
     rep.lines = lines;
     Ok(rep)
@@ -1456,7 +1743,9 @@ mod tests {
     use crate::browser_cache::testutil::*;
     use crate::browser_cache::{find_in, CacheKind, CacheRoot};
 
-    /// Набор сделан Python-версией (`importer.main` без сети), ожидаемые файлы — её вывод.
+    /// Набор сделан Python-версией (`importer.main` без сети), ожидаемые файлы — её вывод с двумя
+    /// поправками: колонка tracker_id и запись 2075 (точка трекера категории 1 — больше не сундук,
+    /// статус трекера к записи не переносится).
     const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/importer");
 
     fn fix(name: &str) -> String {
@@ -1504,7 +1793,11 @@ mod tests {
         assert_eq!(rep.stats["wiki: совпало"], 135);
         assert_eq!(rep.stats["silverpalace.gg: второй id сундука на том же месте"], 1);
         assert_eq!(rep.stats["wiki: копия точки трекера на том же месте, пропущена"], 1);
-        assert_eq!(rep.matched, 125 + 135 + 36);
+        // трекер: 35 из 36 — точка 2075 категории 1 больше не сундук (была «treasure», стала «Resource Recycle»)
+        assert_eq!(rep.matched, 125 + 135 + 35);
+        assert_eq!(rep.unknown["tracker:1"], 1);
+        let g2075 = rep.tracker_gone.iter().find(|g| g.id == 2075).expect("2075 в списке сменивших тип");
+        assert_eq!(g2075.now.as_deref(), Some("категория 1"));
         assert_eq!(rep.added, 297 - 265);
         // случаи дублей: противник в 10 ед. сведён, два спинотрода в 16 ед. — разные, точка трекера в 6 ед. сведена
         let rows = read_rows(&out).unwrap();
@@ -1570,16 +1863,22 @@ mod tests {
         ];
         let resp = find_in(&roots, &PATTERNS);
         assert!(resp.iter().all(|r| !r.url.contains("mail.example")));
-        let src = pick_sources(&resp);
-        assert_eq!(src.gg.as_ref().unwrap().0.url, "https://silverpalace.gg/_nuxt/Map.abc.js");
+        // silverpalace.gg убран из источников: его чанк лежит в кэше, но не читается
+        assert!(resp.iter().all(|r| !r.url.contains("silverpalace.gg")));
+        let mut src = pick_sources(&resp);
+        assert!(src.gg.is_none());
         assert_eq!(src.wiki.as_ref().unwrap().0.browser, "Firefox (x.default)");
         assert_eq!(src.wiki_cats.as_ref().unwrap().len(), WIKI_CATS.len());
         assert_eq!(src.life.as_ref().unwrap().0.browser, "Edge (Profile 1)");
         assert!(src.tracker.is_some());
         let out = tmp.path().join("out.csv");
         let rep = update_from_sources(&Path::new(FIX).join("base.csv"), &out, &src, &Options::default()).unwrap();
+        assert_eq!(rep.sources.len(), 3);
+        assert!(!rep.lines.iter().any(|l| l.contains("silverpalace.gg")), "{:#?}", rep.lines);
+        // остальные три сайта из кэша — те же данные, что в сверке с Python (там gg добавлен из фикстуры)
+        src.gg = Some((sf("silverpalace.gg"), gg));
+        update_from_sources(&Path::new(FIX).join("base.csv"), &out, &src, &Options::default()).unwrap();
         assert_same_csv(&out, "expected.csv");
-        assert_eq!(rep.sources.len(), 4);
     }
 
     #[test]
@@ -1589,6 +1888,272 @@ mod tests {
         let e = update_from_sources(&Path::new(FIX).join("base.csv"), &out, &Sources::default(), &Options::default());
         assert!(e.is_err());
         assert!(!out.exists());
+    }
+
+    /// База из строк «id,x,y,type_id,sources[,tracker_id]» (старый формат — без колонки tracker_id).
+    fn rows_of(lines: &[&str], with_tracker_col: bool) -> Vec<Row> {
+        let mut text = String::from("id,x,y,z,zone,type_id,type_ru,type_en,status,layer,sources");
+        if with_tracker_col {
+            text.push_str(",tracker_id");
+        }
+        text.push('\n');
+        for l in lines {
+            let f: Vec<&str> = l.split(',').collect();
+            let (ru, en) = t_by_id(f[3]).map(|r| (r.2, r.3)).unwrap_or_default();
+            text.push_str(&format!("{},{},{},0,Луг,{},{ru},{en},verified,surface,{}", f[0], f[1], f[2], f[3], f[4]));
+            if with_tracker_col {
+                text.push_str(&format!(",{}", f.get(5).copied().unwrap_or("")));
+            }
+            text.push('\n');
+        }
+        parse_rows(&text).unwrap()
+    }
+
+    fn t_by_id(type_id: &str) -> Option<&'static (&'static str, i64, &'static str, &'static str)> {
+        T.iter().find(|r| r.1.to_string() == type_id)
+    }
+
+    fn tracker_json(markers: Value) -> Value {
+        serde_json::json!({
+            "categories": [
+                {"id": 1, "slug": "treasure", "parent": null, "name": {"en": "Resource Recycle"}},
+                {"id": 2, "slug": "basic-chest", "parent": 1, "name": {"en": "Basic Chest"}},
+                {"id": 3, "slug": "fine-chest", "parent": 1, "name": {"en": "Fine Chest"}},
+                {"id": 33, "slug": "ounce", "parent": 27, "name": {"en": "Ounce"}},
+                {"id": 54, "slug": "streetside-gossip", "parent": null, "name": {"en": "Streetside Gossip"}},
+                {"id": 64, "slug": "evidence", "parent": 20, "name": {"en": "Evidence"}}
+            ],
+            "markers": markers,
+        })
+    }
+
+    fn m(id: i64, cat: i64, x: f64, y: f64, level: Option<&str>) -> Value {
+        serde_json::json!({"id": id, "category": cat, "x": x, "y": y, "status": "verified", "name": null,
+                           "description": null, "level": level, "icon": null})
+    }
+
+    #[test]
+    fn tracker_category_one_is_not_a_chest() {
+        let raw = tracker_json(serde_json::json!([
+            m(1578, 1, 10.0, 10.0, None), m(5, 2, 20.0, 20.0, None), m(6, 54, 30.0, 30.0, None),
+            m(7, 33, 40.0, 40.0, None), m(8, 64, 50.0, 50.0, None), m(9, 18, 60.0, 60.0, None),
+        ]));
+        let mut unknown = Counter::new();
+        let pts = tracker_points(&raw, false, &mut unknown);
+        let got: Vec<(&str, i64)> = pts.iter().map(|p| (p.sid.as_str(), p.type_id)).collect();
+        // 18 нет в categories — по старому номеру (почтовый ящик); слухи и унции трекера не сводятся
+        assert_eq!(got, vec![("5", 2), ("8", 64), ("9", 18)]);
+        assert_eq!(unknown["tracker:1 Resource Recycle"], 1);
+        assert_eq!(unknown["tracker:54 Streetside Gossip"], 1);
+        assert_eq!(unknown["tracker:33 Ounce"], 1);
+        assert_eq!(pts[0].type_en, "Basic Chest");
+        assert_eq!(tracker_points(&raw, true, &mut Counter::new()).len(), 3);
+        // старая выгрузка без slug: номер категории = наш type_id, но 1 — всё равно не сундук
+        let legacy = serde_json::json!({"categories": [{"id": 1, "name": "Treasure"}],
+                                        "markers": [m(1, 1, 1.0, 1.0, None), m(2, 3, 2.0, 2.0, None), m(3, 54, 3.0, 3.0, None)]});
+        let mut unknown = Counter::new();
+        let got: Vec<i64> = tracker_points(&legacy, false, &mut unknown).iter().map(|p| p.type_id).collect();
+        assert_eq!(got, vec![3]);
+        assert_eq!((unknown["tracker:1 Treasure"], unknown["tracker:54"]), (1, 1));
+    }
+
+    #[test]
+    fn tracker_level_means_sewer() {
+        let raw = tracker_json(serde_json::json!([
+            m(20, 2, 100.0, 100.0, Some("sewer-park")), m(21, 3, 300.0, 300.0, Some("sewer-four-crowns-1")),
+            m(22, 2, 500.0, 500.0, None),
+        ]));
+        let pts = tracker_points(&raw, false, &mut Counter::new());
+        assert_eq!(pts.iter().map(|p| p.layer).collect::<Vec<_>>(), vec!["sewer", "sewer", "surface"]);
+        // запись базы от трекера на поверхности (старый импорт слоя не знал) — слой исправлен; новая — сразу в канализации
+        let mut rows = rows_of(&["20,100.5,100,2,tracker", "22,500,500,2,tracker"], false);
+        let info = merge(&mut rows, &pts);
+        assert_eq!(rows[0].get("layer"), "sewer");
+        assert_eq!(rows[1].get("layer"), "surface");
+        assert_eq!(info.stats["tracker: слой исправлен на канализацию"], 1);
+        let new = &rows[info.added[0]];
+        assert_eq!((new.get("id"), new.get("layer"), new.get("z"), new.get("zone")), ("21", "sewer", "-1", "Канализация"));
+    }
+
+    #[test]
+    fn tracker_number_taken_by_site_record() {
+        // старая база (без колонки tracker_id): #10 — с трекера, #50 и #51 — добавлены с сайтов, их id
+        // совпадают с новыми номерами трекера
+        let mut rows = rows_of(&[
+            "10,500,500,2,tracker;silverpalace.gg", "50,100,100,102,silverpalace.gg;wiki", "51,900,900,3,silverpalace.gg;wiki",
+        ], false);
+        assert_eq!(rows.iter().map(|r| r.get("tracker_id")).collect::<Vec<_>>(), vec!["10", "", ""]);
+        let raw = tracker_json(serde_json::json!([
+            m(10, 2, 500.5, 500.0, None),
+            // новый сундук с номером 50 вдали от всего — новая запись, но не с id 50
+            m(50, 2, 2000.0, 2000.0, None),
+            // номер 51 — это другой сундук, а запись #51 с сайтов совпадает по месту с точкой 77
+            m(51, 2, 3000.0, 3000.0, None), m(77, 3, 901.0, 900.0, None),
+        ]));
+        let pts = tracker_points(&raw, false, &mut Counter::new());
+        let before: Vec<String> = rows.iter().map(|r| r.get("id").to_string()).collect();
+        let info = merge(&mut rows, &pts);
+        let ids: Vec<&str> = rows.iter().map(|r| r.get("id")).collect();
+        assert_eq!(&ids[..3], before.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), "id записей базы не меняются");
+        assert_eq!(rows[1].get("sources"), "silverpalace.gg;wiki", "слухи #50 не привязаны к сундуку трекера 50");
+        assert_eq!((rows[2].get("tracker_id"), rows[2].get("sources")), ("77", "silverpalace.gg;wiki;tracker"));
+        assert_eq!(info.added.len(), 2);
+        let mut uniq: HashSet<&str> = HashSet::new();
+        assert!(ids.iter().all(|id| uniq.insert(id)), "повтор id: {ids:?}");
+        let n50 = rows.iter().find(|r| r.get("tracker_id") == "50").unwrap();
+        let n51 = rows.iter().find(|r| r.get("tracker_id") == "51").unwrap();
+        assert!(n50.get("id") != "50" && n51.get("id") != "51");
+        assert_eq!((n50.get("x"), n50.get("sources")), ("2000.0", "tracker"));
+        assert_eq!(info.stats["tracker: номер занят записью с сайта, новой записи выдан свободный id"], 2);
+
+        // запись и чтение: номер трекера сохраняется, повторное сведение ничего не добавляет
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("m.csv");
+        write_rows(&f, &rows).unwrap();
+        let mut again = read_rows(&f).unwrap();
+        assert_eq!(again, rows);
+        let info = merge(&mut again, &pts);
+        assert!(info.added.is_empty());
+        assert_eq!(again, rows);
+        // точка вики со ссылкой на точку трекера 50 — к записи с этим номером, а не к #50
+        let wiki = point("wiki", (TRACKER_ID_BASE + 50).to_string(), "basic", 2003.0, 2000.0, "surface", "", "", "",
+                         Some(50), None).unwrap();
+        merge(&mut again, &[wiki]);
+        assert_eq!(again.iter().find(|r| r.get("tracker_id") == "50").unwrap().get("wiki_id"), (TRACKER_ID_BASE + 50).to_string());
+        assert_eq!(again[1].get("wiki_id"), "");
+    }
+
+    #[test]
+    fn tracker_gone_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("base.csv");
+        // #30 — пропал с трекера, #31 — под его номером теперь унция, #32 — на месте, #33 — сундук трекера
+        // с номером, под которым теперь «Resource Recycle», #34 — с сайта (не от трекера), #35 — унция от трекера
+        let rows = rows_of(&[
+            "30,100,100,1,tracker", "31,200,200,1,tracker", "32,300,300,2,tracker", "33,400,400,1,tracker;wiki",
+            "34,500,500,2,silverpalace.gg", "35,600,600,131,tracker",
+        ], false);
+        write_rows(&base, &rows).unwrap();
+        let raw = tracker_json(serde_json::json!([
+            m(31, 33, 200.0, 200.0, None), m(32, 2, 300.0, 300.0, None), m(33, 1, 400.0, 400.0, None),
+            m(35, 33, 600.0, 600.0, None),
+        ]));
+        let src = Sources { tracker: Some((sf("silverpalacetracker.com"), raw)), ..Sources::default() };
+        let out = tmp.path().join("out.csv");
+        let rep = update_from_sources(&base, &out, &src, &Options::default()).unwrap();
+        let gone: Vec<(i64, Option<&str>)> = rep.tracker_gone.iter().map(|g| (g.id, g.now.as_deref())).collect();
+        assert_eq!(gone, vec![(30, None), (31, Some("Ounce")), (33, Some("Resource Recycle"))]);
+        assert_eq!((rep.stats["tracker: нет на трекере"], rep.stats["tracker: на трекере сменила тип"]), (1, 2));
+        assert!(rep.lines.iter().any(|l| l.contains("#31 Сундук: на трекере теперь «Ounce»")), "{:#?}", rep.lines);
+        assert!(rep.lines.iter().any(|l| l.contains("#30 Сундук: удалена с трекера")));
+        // по умолчанию записи не трогаются
+        let got = read_rows(&out).unwrap();
+        assert_eq!(got.len(), 6);
+        assert!(got.iter().all(|r| r.get("status") == "verified"));
+
+        // с опцией — статус removed_on_tracker; такие записи не попадают в фильтр по умолчанию
+        let opts = Options { mark_removed_on_tracker: true, ..Options::default() };
+        let rep = update_from_sources(&base, &out, &src, &opts).unwrap();
+        assert_eq!(rep.tracker_gone.len(), 3);
+        let got = read_rows(&out).unwrap();
+        let st: Vec<&str> = got.iter().map(|r| r.get("status")).collect();
+        assert_eq!(st, vec![REMOVED_ON_TRACKER, REMOVED_ON_TRACKER, "verified", REMOVED_ON_TRACKER, "verified", "verified"]);
+        let (ms, warns) = crate::markers::load_markers_raw(&out).unwrap();
+        assert!(warns.is_empty(), "{warns:?}");
+        assert_eq!(ms[0].status, REMOVED_ON_TRACKER);
+        assert_eq!(ms[0].extra.get("tracker_id").map(String::as_str), Some("30"));
+        let f = crate::markers::Filter {
+            statuses: Some(["verified", "community", "waiting", "site"].map(String::from).into()),
+            ..Default::default()
+        };
+        let shown: Vec<i64> = crate::markers::filter_markers(&ms, &f).iter().map(|m| m.id).collect();
+        assert_eq!(shown, vec![32, 34, 35]);
+    }
+
+    /// Сведение встроенной базы со свежим markers.json трекера (декабрь 2026) во временную папку.
+    /// Сводка печатается: `cargo test --release fresh_tracker -- --nocapture`.
+    #[test]
+    fn fresh_tracker_against_bundled_base() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/bundled/markers_merged.csv");
+        let raw: Value = serde_json::from_str(&fix("tracker_2026-12.json")).unwrap();
+        let src = Sources { tracker: Some((sf("silverpalacetracker.com"), raw.clone())), ..Sources::default() };
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("markers_merged.csv");
+        let rep = update_from_sources(&base, &out, &src, &Options::default()).unwrap();
+        let before = read_rows(&base).unwrap();
+        let after = read_rows(&out).unwrap();
+
+        // id существующих записей не изменились, порядок тот же, новые — только в конце, без повторов
+        assert_eq!(rep.base_count, before.len());
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!(a.get("id"), b.get("id"));
+            assert_eq!(a.get("type_id"), b.get("type_id"));
+        }
+        let mut seen = HashSet::new();
+        assert!(after.iter().all(|r| seen.insert(r.get("id").to_string())), "повтор id");
+
+        // все сундуки трекера (категории 2, 3, 4, 16) сведены с записями базы, новых сундуков нет
+        let chests: Vec<i64> = raw["markers"].as_array().unwrap().iter()
+            .filter(|m| [2, 3, 4, 16].contains(&m["category"].as_i64().unwrap()))
+            .map(|m| m["id"].as_i64().unwrap()).collect();
+        assert_eq!(chests.len(), 369);
+        let by_no: HashMap<&str, usize> = after.iter().enumerate()
+            .filter(|(_, r)| !r.get("tracker_id").is_empty()).map(|(i, r)| (r.get("tracker_id"), i)).collect();
+        let lost: Vec<i64> = chests.iter().copied()
+            .filter(|n| by_no.get(n.to_string().as_str()).is_none_or(|&i| i >= before.len())).collect();
+        assert!(lost.is_empty(), "сундуки трекера не сведены с базой: {lost:?}");
+        let added = &after[before.len()..];
+        let new_chests: Vec<&str> = added.iter().filter(|r| CHEST_TYPES.contains(&r.type_id())).map(|r| r.get("tracker_id")).collect();
+        assert!(new_chests.is_empty(), "новые сундуки: {new_chests:?}");
+
+        // записи с сайтов, чьи id совпали с номерами трекера: привязаны по месту, а не по номеру
+        let row = |id: &str| after.iter().find(|r| r.get("id") == id).unwrap();
+        for (id, no) in [("3768", "1612"), ("3791", "2448"), ("3823", "3932"), ("3769", "4069"), ("3853", "4085")] {
+            assert_eq!(row(id).get("tracker_id"), no, "#{id}");
+            assert_eq!(row(id).get("sources"), "silverpalace.gg;wiki;tracker", "#{id}");
+        }
+        // а сейфы #1612 и #2448 (их номера на трекере теперь у сундуков) не тронуты
+        for id in ["1612", "2448"] {
+            assert_eq!((row(id).get("type_id"), row(id).get("sources")), ("5", "tracker"), "#{id}");
+        }
+        assert!(!row("3932").get("sources").contains("tracker"), "слухи #3932 не сундук трекера 3932");
+        // 1578 — «Сундук» базы, на трекере теперь «Resource Recycle»; 2548 — теперь «Spinotrode Reactivation»
+        let gone = |id: i64| rep.tracker_gone.iter().find(|g| g.id == id).map(|g| g.now.clone());
+        assert_eq!(gone(1578), Some(Some("Resource Recycle".into())));
+        assert_eq!(gone(2548), Some(Some("Spinotrode Reactivation".into())));
+        assert_eq!(gone(3454), Some(None));
+        assert_eq!(row("2548").get("type_id"), "3");
+
+        // сводка
+        let mut by_type: BTreeMap<String, [usize; 3]> = BTreeMap::new(); // сведено, добавлено, пропало
+        let attached: HashSet<&str> = after.iter().map(|r| r.get("tracker_id")).filter(|s| !s.is_empty()).collect();
+        let tpts = tracker_points(&raw, false, &mut Counter::new());
+        for p in &tpts {
+            let k = format!("{} {}", p.type_id, p.type_ru);
+            let added_here = by_no.get(p.sid.as_str()).is_some_and(|&i| i >= before.len());
+            by_type.entry(k).or_default()[if added_here { 1 } else { 0 }] += attached.contains(p.sid.as_str()) as usize;
+        }
+        for g in &rep.tracker_gone {
+            by_type.entry(format!("{} {}", row(&g.id.to_string()).get("type_id"), g.type_ru)).or_default()[2] += 1;
+        }
+        eprintln!("\n=== свежий трекер × встроенная база ===");
+        eprintln!("точек трекера в сведении: {}, записей базы: {} → {}, сопоставлено: {}, добавлено: {}, изменено: {}",
+                  tpts.len(), rep.base_count, rep.total, rep.stats.get("tracker: совпало").unwrap_or(&0), rep.added, rep.changed);
+        eprintln!("тип: сведено с базой / добавлено / пропало или сменило тип на трекере");
+        for (k, v) in &by_type {
+            eprintln!("  {k}: {} / {} / {}", v[0], v[1], v[2]);
+        }
+        for (k, v) in &rep.stats {
+            eprintln!("  {k}: {v}");
+        }
+        eprintln!("незнакомые категории: {}", py_dict(&rep.unknown));
+        let gone_n = rep.tracker_gone.iter().filter(|g| g.now.is_none()).count();
+        eprintln!("пропали с трекера: {gone_n}, сменили тип: {}", rep.tracker_gone.len() - gone_n);
+        let mut now: Counter = Counter::new();
+        for g in &rep.tracker_gone {
+            bump(&mut now, g.now.clone().unwrap_or_else(|| "удалена".into()));
+        }
+        eprintln!("  {}", py_dict(&now));
     }
 
     #[test]

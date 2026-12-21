@@ -91,6 +91,10 @@ pub fn progress(markers: &[Marker], status_of: impl Fn(i64) -> String, district_
     let mut done: HashMap<(String, String), i64> = HashMap::new();
     for m in markers {
         let Some(kind) = kt.get(&m.type_id) else { continue };
+        // пропавшие с трекера в «точек в базе» не считаем; взятые — считаем (раз взяли, точка была)
+        if m.status == crate::importer::REMOVED_ON_TRACKER && status_of(m.id) != "collected" {
+            continue;
+        }
         let key = (district_en_of(&m.district), kinds[kind].facet.clone());
         *have.entry(key.clone()).or_default() += 1;
         if status_of(m.id) == "collected" {

@@ -13,7 +13,8 @@ use super::map::{MapView, Scene};
 use super::overlay::{ArrowInfo, MinimapScene, Overlays};
 use super::theme::{self, Kind, color, font, icon, size, space};
 use crate::autocollect::{AutoCollector, Context, Decision};
-use crate::config::{Config, EFFICIENT};
+use crate::config::{Config, EFFICIENT, UNCONFIRMED, UNCONFIRMED_STATUSES};
+use crate::importer::REMOVED_ON_TRACKER;
 use crate::exploration;
 use crate::glossary;
 use crate::hotkeys;
@@ -377,8 +378,19 @@ impl App {
         let efficient = preset == EFFICIENT;
         let district = self.nav_str("district");
         let layer = self.nav_str("layer");
-        let statuses: HashSet<String> = self.cfg.nav().get("statuses").and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+        // «Неподтверждённые» — только спорные и пропавшие с трекера; в остальных маршрутах пропавших нет никогда
+        let statuses: HashSet<String> = if preset == UNCONFIRMED {
+            UNCONFIRMED_STATUSES.iter().map(|s| s.to_string()).collect()
+        } else {
+            let mut s: HashSet<String> = self.cfg.nav().get("statuses").and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+            if s.is_empty() {
+                // пустой фильтр значит «любой статус» — кроме пропавших
+                s = markers::KNOWN_STATUSES.iter().map(|s| s.to_string()).collect();
+            }
+            s.remove(REMOVED_ON_TRACKER);
+            s
+        };
         let f = Filter {
             types: Types::from_preset(types.map(|s| s.into_iter().collect::<Vec<_>>()).as_deref()),
             districts: (!district.is_empty()).then(|| [district].into()),

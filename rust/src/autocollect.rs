@@ -76,8 +76,14 @@ impl AutoCollector {
             (false, "elevated") => 1.8,
             _ => 1.0,
         };
+        // точки, пропавшие с трекера, отмечаем только на маршруте «Неподтверждённые»:
+        // иначе награда с настоящего сундука рядом могла бы уйти на «призрак»
+        let ghosts_ok = cx.cfg["navigation"]["preset"].as_str() == Some(crate::config::UNCONFIRMED);
         let mut out: Vec<(f64, f64, &Marker)> = Vec::new();
         for m in cx.markers {
+            if !ghosts_ok && m.status == crate::importer::REMOVED_ON_TRACKER {
+                continue;
+            }
             let st = (cx.status)(m.id);
             if !(self.types.contains(&m.type_id) && layers.contains(&m.layer.as_str()) && (st == "remaining" || st == "postponed")) {
                 continue;

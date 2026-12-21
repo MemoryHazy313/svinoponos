@@ -1,6 +1,7 @@
 //! Проверка ядра из консоли:
 //!   svinoponos-core stats <markers.csv>          — сводка по базе (как python -m svinoponos.markers)
 //!   svinoponos-core plan  <markers.csv> [секунды] — план «Эффективного способа» и сколько он считался
+//!   svinoponos-core import <markers.csv> <markers.json трекера> <итог.csv> — сведение базы с трекером
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -58,6 +59,33 @@ fn main() {
             println!("План: {} точек, путь {:.0} ед. (к ближайшей {:.0}, −{:.0}%), {:.2} с",
                      plan.order.len(), plan.length, plan.greedy_length, plan.saving() * 100.0, plan.seconds);
         }
-        _ => eprintln!("команды: stats | plan"),
+        "import" => {
+            // svinoponos-core import <база.csv> <markers.json трекера> <итог.csv>
+            // сведение с сохранённым файлом трекера (и тем, что есть в кэше браузеров); пропавшие с трекера
+            // помечаются статусом и уходят в маршрут «Неподтверждённые»
+            let (Some(tracker), Some(out)) = (args.get(3), args.get(4)) else {
+                eprintln!("svinoponos-core import <база.csv> <markers.json> <итог.csv>");
+                std::process::exit(2);
+            };
+            let out = PathBuf::from(out);
+            let opts = svinoponos::importer::Options {
+                tracker_file: Some(PathBuf::from(tracker)),
+                mark_removed_on_tracker: true,
+                report_file: Some(out.with_extension("report.txt")),
+                ..Default::default()
+            };
+            match svinoponos::importer::update_with(&path, &out, &opts) {
+                Ok(rep) => {
+                    for l in &rep.lines {
+                        println!("{l}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        _ => eprintln!("команды: stats | plan | import"),
     }
 }
