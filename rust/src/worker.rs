@@ -27,6 +27,15 @@ use crate::{GAME_PROCESS, compass, fullmap};
 /// сколько раз пробуем взять позицию с экрана карты за одно открытие и как часто
 const MAP_TRIES: u32 = 4;
 const MAP_RETRY_PERIOD: f64 = 0.8;
+/// Попытка по экрану карты стоит ~0,3 с на 4 потоках, а удачны из них единицы (журнал игры: 11 из ~1460):
+/// мини-карта пропадает и в меню, диалогах, роликах. Поэтому первая попытка — только когда мини-карты
+/// нет дольше MAP_FIRST_AFTER (на экране карты игрок стоит секунды), и не больше MAP_MAX_FAILS
+/// неудачных попыток за одно скрытие.
+const MAP_FIRST_AFTER: f64 = 0.4;
+const MAP_MAX_FAILS: u32 = 2;
+/// Видимость мини-карты меняется, только если новое состояние держится столько кадров подряд
+/// (одиночный кадр с меньшей/большей корреляцией кольца не сбрасывает попытки по экрану карты).
+const VISIBLE_FRAMES: u32 = 2;
 pub const REWARD_PERIOD: Duration = Duration::from_millis(100);
 pub const IDLE_PERIOD: Duration = Duration::from_millis(120);
 pub const IDLE_AFTER: f64 = 0.6;
@@ -34,6 +43,11 @@ pub const SIGNATURE: usize = 48;
 pub const MOVED_DIFF: f32 = 2.0;
 pub const FIX_MAX_AGE: f64 = 1.0;
 pub const RETRY_AFTER_MISS: f64 = 0.25;
+/// Наибольшая пауза между попытками привязки после промахов подряд (0,25 → 0,5 → 1 → 2 с).
+pub const RETRY_MAX: f64 = 2.0;
+/// Картинка мини-карты «сильно изменилась» (вышли из здания, загрузилась новая местность): средняя
+/// разница радиального профиля яркости, уровней 0..255. Профиль не зависит от поворота камеры.
+pub const STRONG_CHANGE: f32 = 8.0;
 pub const HIDDEN_GRACE: f64 = 1.5;
 /// пауза после «пустого» чтения уведомления (в Python было 0,6 с)
 pub const EMPTY_QUIET: f64 = 0.2;
@@ -142,6 +156,61 @@ fn signature(gray: &Gray, cx: f32, cy: f32, r: f32) -> Vec<f32> {
     out
 }
 
+/// Средняя яркость круга мини-карты по 8 кольцам (без центра со стрелкой) — не меняется при повороте камеры.
+pub fn radial_profile(gray: &Gray, cx: f32, cy: f32, r: f32) -> [f32; 8] {
+    let mut out = [0.0f32; 8];
+    for (k, o) in out.iter_mut().enumerate() {
+        let rr = r * (0.28 + 0.67 * (k as f32 + 0.5) / 8.0);
+        let mut sum = 0.0;
+        for a in 0..32 {
+            let (sn, cs) = (a as f32 * std::f32::consts::TAU / 32.0).sin_cos();
+            sum += gray.sample(cx + rr * cs, cy + rr * sn).unwrap_or(0.0);
+        }
+        *o = sum / 32.0;
+    }
+    out
+}
+
+/// Пауза перед новой попыткой привязки после промахов подряд: 0,25 → 0,5 → 1 → 2 с. Пока позиция
+/// потеряна (в здании, мини-карта перекрыта), каждая попытка — поиск по всей карте (~0,1 с CPU),
+/// раньше он шёл 4 раза в секунду. Сбрасывается удачей или сильным изменением картинки.
+#[derive(Default, Debug)]
+pub struct MissBackoff {
+    streak: u32,
+    profile: Option<[f32; 8]>,
+}
+
+impl MissBackoff {
+    /// Сколько секунд ждать после последней попытки.
+    pub fn delay(&self) -> f64 {
+        match self.streak {
+            0 => 0.0,
+            n => (RETRY_AFTER_MISS * f64::from(1u32 << (n - 1).min(3))).min(RETRY_MAX),
+        }
+    }
+
+    pub fn hit(&mut self) {
+        self.streak = 0;
+        self.profile = None;
+    }
+
+    pub fn miss(&mut self, profile: [f32; 8]) {
+        self.streak += 1;
+        self.profile = Some(profile);
+    }
+
+    /// Картинка сильно изменилась с последнего промаха — снова короткая пауза.
+    pub fn observe(&mut self, profile: &[f32; 8]) {
+        if let Some(p) = &self.profile {
+            let d = p.iter().zip(profile).map(|(a, b)| (a - b).abs()).sum::<f32>() / 8.0;
+            if d > STRONG_CHANGE && self.streak > 1 {
+                self.streak = 1;
+                self.profile = Some(*profile);
+            }
+        }
+    }
+}
+
 fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locator) {
     winapi::lower_thread_priority(-1);
     let mut grabber = Grabber::new();
@@ -171,7 +240,10 @@ fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locato
     let mut map_done = false;
     let mut map_prev: Option<(f64, f64)> = None;
     let mut map_tries = 0u32;
+    let mut map_fails = 0u32;
     let mut map_last: Option<Instant> = None;
+    let mut vis_pending = 0u32;
+    let mut backoff = MissBackoff::default();
 
     while sh.running.load(Ordering::Relaxed) {
         let t0 = Instant::now();
@@ -183,6 +255,7 @@ fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locato
             if win.is_none() {
                 let _ = tx.send(Event::State("paused", crate::t!("Пауза: окно игры не активно", "Paused: the game window is not active").into()));
                 loc.reset();
+                backoff = MissBackoff::default();
                 mm_visible = None;
                 hidden_since = None;
                 sh.hud_hidden.store(false, Ordering::Relaxed);
@@ -204,22 +277,34 @@ fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locato
         let tc = Instant::now();
         let (ang, ring) = compass::phase(&gray, cxs, cys, s);
         STATS.add("компас", ms(tc));
-        let visible = ring >= compass::RING_VISIBLE;
-        if Some(visible) != mm_visible {
-            mm_visible = Some(visible);
+        let raw_visible = ring >= compass::RING_VISIBLE;
+        // новое состояние видимости принимается, когда продержалось VISIBLE_FRAMES кадров подряд
+        if mm_visible.is_some_and(|v| v != raw_visible) {
+            vis_pending += 1;
+        } else {
+            vis_pending = 0;
+        }
+        if mm_visible.is_none() || vis_pending >= VISIBLE_FRAMES {
+            vis_pending = 0;
+            mm_visible = Some(raw_visible);
+            let visible = raw_visible;
             let _ = tx.send(Event::MinimapVisible(visible));
             if visible {
                 last_sig = None;
                 hidden_since = None;
-                (map_done, map_prev, map_tries, map_last) = (false, None, 0, None);
+                (map_done, map_prev, map_tries, map_fails, map_last) = (false, None, 0, 0, None);
+                backoff = MissBackoff::default();
                 sh.hud_hidden.store(false, Ordering::Relaxed);
             } else {
                 hidden_since = Some(Instant::now());
             }
         }
-        if !visible && hidden_since.is_some_and(|t| t.elapsed().as_secs_f64() > HIDDEN_GRACE) {
+        if mm_visible == Some(false) && hidden_since.is_some_and(|t| t.elapsed().as_secs_f64() > HIDDEN_GRACE) {
             sh.hud_hidden.store(true, Ordering::Relaxed);
         }
+        // кадр, где видимость только меняется (ещё не подтверждена), пропускаем
+        let visible = mm_visible == Some(true) && raw_visible;
+        let hidden = mm_visible == Some(false) && !raw_visible;
         if visible {
             let h_now = heading.map(|h| compass::nearest(&compass::candidates(ang), h as f32) as f64);
             let sig = signature(&gray, cxs, cys, cr * s);
@@ -231,16 +316,26 @@ fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locato
             }
             let age = last_fix_at.map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64());
             let mut due = changed || age >= FIX_MAX_AGE;
-            if !last_fix_ok && age < RETRY_AFTER_MISS {
-                due = false;
+            let profile = if last_fix_ok { None } else { Some(radial_profile(&gray, cxs, cys, cr * s)) };
+            if let Some(p) = &profile {
+                backoff.observe(p);
+                if age < backoff.delay() {
+                    due = false;
+                }
             }
             let mut fixed = false;
             if due {
                 last_fix_at = Some(Instant::now());
                 let tl = Instant::now();
-                let res = loc.locate(&shot, gx, gy, s, None);
+                // яркость и фаза компаса этого кадра уже посчитаны выше — не считать второй раз
+                let res = loc.locate_prepared(&gray, (ang, ring), gx, gy, s, None);
                 STATS.add("привязка", ms(tl));
                 last_fix_ok = res.pose.is_some();
+                if last_fix_ok {
+                    backoff.hit();
+                } else {
+                    backoff.miss(profile.unwrap_or_else(|| radial_profile(&gray, cxs, cys, cr * s)));
+                }
                 last_sig = Some(sig);
                 if let Some(p) = res.pose {
                     heading = p.heading;
@@ -258,7 +353,9 @@ fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locato
                 }
             }
         }
-        if !visible && !map_done && map_tries < MAP_TRIES && map_last.is_none_or(|t| t.elapsed().as_secs_f64() >= MAP_RETRY_PERIOD) {
+        let hidden_long = hidden_since.is_some_and(|t| t.elapsed().as_secs_f64() >= MAP_FIRST_AFTER);
+        if hidden && hidden_long && !map_done && map_tries < MAP_TRIES && map_fails < MAP_MAX_FAILS
+            && map_last.is_none_or(|t| t.elapsed().as_secs_f64() >= MAP_RETRY_PERIOD) {
             // мини-карты нет: возможно, открыт экран карты — он даёт точную позицию
             map_last = Some(Instant::now());
             map_tries += 1;
@@ -277,6 +374,8 @@ fn position_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value, mut loc: Locato
                         let _ = tx.send(Event::State("tracking", crate::tf!("Позиция взята с экрана карты · совпадение {:.2}", "Position taken from the map screen · match {:.2}", f.score)));
                     }
                     map_prev = Some((f.x, f.y));
+                } else {
+                    map_fails += 1;
                 }
             }
             if !map_done {
@@ -531,5 +630,53 @@ fn uid_loop(sh: Arc<Shared>, tx: Sender<Event>, cfg: Value) {
                 let _ = tx.send(Event::UidUnreadable);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_and_resets() {
+        let mut b = MissBackoff::default();
+        assert_eq!(b.delay(), 0.0);
+        let p = [100.0f32; 8];
+        let mut seen = vec![];
+        for _ in 0..6 {
+            b.miss(p);
+            seen.push(b.delay());
+        }
+        assert_eq!(seen, vec![0.25, 0.5, 1.0, 2.0, 2.0, 2.0]);
+        // небольшая разница (поворот камеры, шум) — пауза та же
+        b.observe(&[104.0; 8]);
+        assert_eq!(b.delay(), 2.0);
+        // вышли из здания: картинка другая — снова 0,25 с
+        b.observe(&[140.0; 8]);
+        assert_eq!(b.delay(), 0.25);
+        b.miss(p);
+        assert_eq!(b.delay(), 0.5);
+        b.hit();
+        assert_eq!(b.delay(), 0.0);
+    }
+
+    #[test]
+    fn radial_profile_ignores_rotation() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let Ok(shot) = Frame::load(&root.join("../docs/test_screenshot.png")) else { return };
+        let g = Gray::from_frame(&shot.crop(98, 50, 282, 234));
+        let a = radial_profile(&g, 92.0, 92.0, 74.0);
+        // тот же круг, повёрнутый на 37°
+        let (sn, cs) = 37f32.to_radians().sin_cos();
+        let mut r = Gray::new(g.w, g.h);
+        for y in 0..g.h {
+            for x in 0..g.w {
+                let (dx, dy) = (x as f32 - 92.0, y as f32 - 92.0);
+                r.data[y * g.w + x] = g.sample(92.0 + cs * dx - sn * dy, 92.0 + sn * dx + cs * dy).unwrap_or(0.0);
+            }
+        }
+        let b = radial_profile(&r, 92.0, 92.0, 74.0);
+        let d = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).sum::<f32>() / 8.0;
+        assert!(d < STRONG_CHANGE / 2.0, "поворот изменил профиль на {d}");
     }
 }

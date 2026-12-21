@@ -23,6 +23,7 @@ pub mod ocr;
 pub mod paths;
 pub mod perf;
 pub mod planner;
+pub mod pool;
 pub mod profile;
 pub mod winapi;
 pub mod ui;

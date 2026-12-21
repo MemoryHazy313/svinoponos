@@ -464,6 +464,8 @@ impl App {
             };
             let (tx, rx) = channel();
             std::thread::Builder::new().name("plan".into()).spawn(move || {
+                // до 3 с полной загрузки одного ядра — пусть уступает игре
+                winapi::lower_thread_priority(-1);
                 let _ = tx.send(planner::plan_route(&active, start, &layer, 600.0, 3.0));
             }).ok();
             self.plan_job = Some((sig, rx));
@@ -1446,6 +1448,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.frames += 1;
+        let _frame_timer = FrameTimer(Instant::now());
         self.capture_hotkey(&ctx);
         while let Ok(id) = self.hk_rx.try_recv() {
             self.on_hotkey(id);
@@ -1576,4 +1579,13 @@ fn matches_query(m: &Marker, q: &str) -> bool {
      m.hint.to_lowercase(), m.note.to_lowercase(), glossary::type_ru(&m.type_en, &m.type_ru).to_lowercase(), m.type_en.to_lowercase()]
         .iter()
         .any(|f| f.contains(q))
+}
+
+/// Время построения кадра главного окна (вместе с наложениями) — в отчёт perf как «кадр окна».
+struct FrameTimer(Instant);
+
+impl Drop for FrameTimer {
+    fn drop(&mut self) {
+        crate::perf::STATS.add("кадр окна", self.0.elapsed().as_secs_f64() * 1000.0);
+    }
 }

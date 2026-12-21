@@ -9,6 +9,7 @@
 //! После первой привязки поиск идёт только вокруг прошлой позиции.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::compass;
@@ -45,6 +46,8 @@ fn runner_up(all: &[(f32, f32, f32)], b: (f32, f32, f32, f32)) -> f32 {
 /// кандидаты ближе этого считаются тем же местом
 const SECOND_DIST: f32 = 150.0;
 const LEVELS: [usize; 5] = [2, 4, 8, 16, 32];
+/// Поиск меньше этого числа позиций идёт в текущем потоке, больше — частями в пуле (pool.rs).
+const POOL_MIN_POSITIONS: usize = 2000;
 
 /// Круг мини-карты внутри захваченной области, в пикселях эталона 1920×1080.
 #[derive(Debug, Clone, Copy)]
@@ -128,9 +131,55 @@ struct Template {
     /// (dx, dy, значение минус среднее)
     pts: Vec<(i32, i32, f32)>,
     tnorm: f32,
+    /// те же точки отрезками строк для карты шириной `width`: (сдвиг от центра в массиве карты,
+    /// начало в `vals`, длина). Порядок точек тот же, что в `pts`, поэтому суммы в `ncc` бит-в-бит
+    /// такие же, как при обходе по точкам.
+    runs: Vec<(isize, usize, usize)>,
+    vals: Vec<f32>,
+    width: usize,
 }
 
-fn template(gray: &Gray, cx: f32, cy: f32, s: f32, heading: f32, l: usize, g: &Geometry) -> Option<Template> {
+impl Template {
+    fn new(r: usize, pts: Vec<(i32, i32, f32)>, tnorm: f32, width: usize) -> Template {
+        let mut runs: Vec<(isize, usize, usize)> = Vec::new();
+        let mut vals = Vec::with_capacity(pts.len());
+        let mut last: Option<(i32, i32)> = None;
+        for &(dx, dy, v) in &pts {
+            if last == Some((dx - 1, dy)) {
+                runs.last_mut().unwrap().2 += 1;
+            } else {
+                runs.push((dy as isize * width as isize + dx as isize, vals.len(), 1));
+            }
+            vals.push(v);
+            last = Some((dx, dy));
+        }
+        Template { r, pts, tnorm, runs, vals, width }
+    }
+}
+
+/// Шаблоны одного вызова `locate`: один и тот же (курс, уровень) нужен и поиску, и уточнению каждого
+/// кандидата — строим один раз.
+struct Templates<'a> {
+    gray: &'a Gray,
+    cx: f32,
+    cy: f32,
+    s: f32,
+    items: Vec<((u32, usize), Option<Arc<Template>>)>,
+}
+
+impl Templates<'_> {
+    fn get(&mut self, heading: f32, l: usize, g: &Geometry, width: usize) -> Option<Arc<Template>> {
+        let key = (heading.to_bits(), l);
+        if let Some((_, t)) = self.items.iter().find(|(k, _)| *k == key) {
+            return t.clone();
+        }
+        let t = template(self.gray, self.cx, self.cy, self.s, heading, l, g, width).map(Arc::new);
+        self.items.push((key, t.clone()));
+        t
+    }
+}
+
+fn template(gray: &Gray, cx: f32, cy: f32, s: f32, heading: f32, l: usize, g: &Geometry, width: usize) -> Option<Template> {
     let r_map = (g.radius - 2.0) * MAP_PER_PX;
     let r = (r_map / l as f32) as usize;
     let (sn, cs) = heading.to_radians().sin_cos();
@@ -156,20 +205,28 @@ fn template(gray: &Gray, cx: f32, cy: f32, s: f32, heading: f32, l: usize, g: &G
     let mean = raw.iter().map(|p| p.2).sum::<f32>() / raw.len() as f32;
     let pts: Vec<(i32, i32, f32)> = raw.into_iter().map(|(x, y, v)| (x, y, v - mean)).collect();
     let tnorm = pts.iter().map(|p| p.2 * p.2).sum::<f32>();
-    (tnorm as f64 > pts.len() as f64 * MIN_STD * MIN_STD).then_some(Template { r, pts, tnorm })
+    (tnorm as f64 > pts.len() as f64 * MIN_STD * MIN_STD).then(|| Template::new(r, pts, tnorm, width))
 }
 
 /// Корреляция шаблона с картой, центр шаблона в пикселе (x, y) уровня.
+/// Обход по отрезкам строк (`Template::runs`): те же точки в том же порядке, что и раньше по одной,
+/// поэтому результат бит-в-бит прежний (проверяет тест `ncc_runs_match_pointwise`), но без пересчёта
+/// индекса на каждую точку.
 #[inline]
 fn ncc(img: &Gray, t: &Template, x: i32, y: i32) -> f32 {
+    debug_assert_eq!(img.w, t.width);
     // суммы в f64: в f32 на однотонных местах (вода, край карты) дисперсия теряется в округлении,
     // и корреляция выходит больше единицы
     let (mut s1, mut s2, mut st) = (0.0f64, 0.0f64, 0.0f64);
-    for &(dx, dy, tv) in &t.pts {
-        let v = img.data[(y + dy) as usize * img.w + (x + dx) as usize] as f64;
-        s1 += v;
-        s2 += v * v;
-        st += tv as f64 * v;
+    let base = y as isize * img.w as isize + x as isize;
+    for &(off, start, len) in &t.runs {
+        let i = (base + off) as usize;
+        for (&v, &tv) in img.data[i..i + len].iter().zip(&t.vals[start..start + len]) {
+            let v = v as f64;
+            s1 += v;
+            s2 += v * v;
+            st += tv as f64 * v;
+        }
     }
     let n = t.pts.len() as f64;
     let var = s2 - s1 * s1 / n;
@@ -186,25 +243,25 @@ fn search(img: &Gray, t: &Template, x0: i32, y0: i32, x1: i32, y1: i32, keep: us
         return vec![];
     }
     let rows: Vec<i32> = (y0..=y1).collect();
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4);
-    let chunk = rows.len().div_ceil(threads);
-    let mut all: Vec<(f32, i32, i32)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = rows
-            .chunks(chunk.max(1))
-            .map(|part| {
-                sc.spawn(move || {
-                    let mut v = Vec::with_capacity(part.len() * (x1 - x0 + 1) as usize);
-                    for &y in part {
-                        for x in x0..=x1 {
-                            v.push((ncc(img, t, x, y), x, y));
-                        }
-                    }
-                    v
-                })
-            })
-            .collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
-    });
+    let scan = |part: &[i32]| {
+        let mut v = Vec::with_capacity(part.len() * (x1 - x0 + 1) as usize);
+        for &y in part {
+            for x in x0..=x1 {
+                v.push((ncc(img, t, x, y), x, y));
+            }
+        }
+        v
+    };
+    // мелкий поиск (уточнение 7×7) — здесь же: запуск потоков стоил дороже самого поиска;
+    // крупный — частями в постоянном пуле. Порядок строк тот же, поэтому и результат тот же.
+    let positions = rows.len() * (x1 - x0 + 1) as usize;
+    let mut all: Vec<(f32, i32, i32)> = if positions < POOL_MIN_POSITIONS {
+        scan(&rows)
+    } else {
+        let chunk = rows.len().div_ceil(crate::pool::parts()).max(1);
+        let parts: Vec<&[i32]> = rows.chunks(chunk).collect();
+        crate::pool::run(parts.len(), &|i| scan(parts[i])).into_iter().flatten().collect()
+    };
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut out: Vec<(f32, i32, i32)> = Vec::new();
     let sep = (r / 2).max(2);
@@ -251,19 +308,18 @@ impl Locator {
     }
 
     /// Уточнение кандидата (центр в пикселях уровня `from`) на уровнях мельче, до L=2.
-    fn refine(&self, gray: &Gray, cx: f32, cy: f32, s: f32, heading: f32, from: usize, x: i32, y: i32)
-              -> Option<(f32, f32, f32)> {
+    fn refine(&self, tpl: &mut Templates, heading: f32, from: usize, x: i32, y: i32) -> Option<(f32, f32, f32)> {
         let (mut x, mut y, mut l) = (x, y, from);
         let mut score = -1.0;
         while l > 2 {
             let nl = l / 2;
-            let t = template(gray, cx, cy, s, heading, nl, &self.geometry)?;
+            let t = tpl.get(heading, nl, &self.geometry, self.reference.level(nl).w)?;
             let (nx, ny) = (((x as f32 + 0.5) * 2.0 - 0.5).round() as i32, ((y as f32 + 0.5) * 2.0 - 0.5).round() as i32);
             let best = search(self.reference.level(nl), &t, nx - 3, ny - 3, nx + 3, ny + 3, 1);
             let b = best.first()?;
             (score, x, y, l) = (b.0, b.1, b.2, nl);
         }
-        let t = template(gray, cx, cy, s, heading, 2, &self.geometry)?;
+        let t = tpl.get(heading, 2, &self.geometry, self.reference.level(2).w)?;
         let (fx, fy) = subpixel(self.reference.level(2), &t, x, y);
         Some((score, (fx + 0.5) * 2.0, (fy + 0.5) * 2.0))
     }
@@ -271,10 +327,19 @@ impl Locator {
     /// minimap — захват области мини-карты; cx, cy — центр круга в ней (пиксели эталона 1080p);
     /// s = min(W/1920, H/1080) окна игры; hint — известная позиция (например, «Я здесь»).
     pub fn locate(&mut self, minimap: &Frame, cx: f32, cy: f32, s: f32, hint: Option<&PlayerPose>) -> LocateResult {
-        let t0 = Instant::now();
         let gray = Gray::from_frame(minimap);
+        let phase = compass::phase(&gray, cx * s, cy * s, s);
+        self.locate_prepared(&gray, phase, cx, cy, s, hint)
+    }
+
+    /// То же, что `locate`, но яркость кадра и фаза компаса уже посчитаны (поток позиции считает их
+    /// каждый кадр сам: `Gray::from_frame(minimap)` и `compass::phase(&gray, cx·s, cy·s, s)`).
+    pub fn locate_prepared(&mut self, gray: &Gray, phase: (f32, f32), cx: f32, cy: f32, s: f32, hint: Option<&PlayerPose>)
+                           -> LocateResult {
+        let t0 = Instant::now();
         let (cxs, cys) = (cx * s, cy * s);
-        let (ang, ring) = compass::phase(&gray, cxs, cys, s);
+        let (ang, ring) = phase;
+        let mut tpl = Templates { gray, cx: cxs, cy: cys, s, items: Vec::new() };
         let mut diag = (0.0f32, false);
         let done = |me: &mut Locator, pose: Option<PlayerPose>, status: String, score: f32, vis: bool, diag: (f32, bool)| {
             if pose.is_some() {
@@ -313,11 +378,11 @@ impl Locator {
             };
             let l = 8;
             for h in hs {
-                let Some(t) = template(&gray, cxs, cys, s, h, l, &self.geometry) else { continue };
+                let Some(t) = tpl.get(h, l, &self.geometry, self.reference.level(l).w) else { continue };
                 let (px, py) = ((p.x / l as f64) as i32, (p.y / l as f64) as i32);
                 let rad = (LOCAL_RADIUS / l as f32) as i32;
                 for c in search(self.reference.level(l), &t, px - rad, py - rad, px + rad, py + rad, 2) {
-                    consider(&mut best, &mut all, self.refine(&gray, cxs, cys, s, h, l, c.1, c.2), h);
+                    consider(&mut best, &mut all, self.refine(&mut tpl, h, l, c.1, c.2), h);
                 }
                 if best.is_some_and(|b| b.0 >= GOOD_SCORE) {
                     break; // уверенно нашли с этим курсом — остальные варианты не нужны
@@ -327,15 +392,17 @@ impl Locator {
         let local_found = best.is_some_and(|b| b.0 >= MIN_SCORE && b.0 - runner_up(&all, b) >= LOCAL_MARGIN);
         if !local_found {
             diag.1 = true;
+            let tg = Instant::now();
             // по всей карте: грубо на 1/16, лучшие места уточняются
             let l = 16;
             for h in cands {
-                let Some(t) = template(&gray, cxs, cys, s, h, l, &self.geometry) else { continue };
                 let img = self.reference.level(l);
+                let Some(t) = tpl.get(h, l, &self.geometry, img.w) else { continue };
                 for c in search(img, &t, 0, 0, img.w as i32, img.h as i32, GLOBAL_KEEP) {
-                    consider(&mut best, &mut all, self.refine(&gray, cxs, cys, s, h, l, c.1, c.2), h);
+                    consider(&mut best, &mut all, self.refine(&mut tpl, h, l, c.1, c.2), h);
                 }
             }
+            crate::perf::STATS.add("привязка·глобальная", tg.elapsed().as_secs_f64() * 1000.0);
         }
         if let Some(b) = best {
             diag.0 = runner_up(&all, b);
@@ -357,6 +424,110 @@ impl Locator {
                 let sc = other.map_or(0.0, |b| b.0);
                 done(self, None, crate::t!("Ищу совпадение улиц…", "Matching streets…").into(), sc, true, diag)
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Прежний ncc — по одной точке, с индексом на каждую. Эталон для нового обхода по отрезкам.
+    fn ncc_pointwise(img: &Gray, t: &Template, x: i32, y: i32) -> f32 {
+        let (mut s1, mut s2, mut st) = (0.0f64, 0.0f64, 0.0f64);
+        for &(dx, dy, tv) in &t.pts {
+            let v = img.data[(y + dy) as usize * img.w + (x + dx) as usize] as f64;
+            s1 += v;
+            s2 += v * v;
+            st += tv as f64 * v;
+        }
+        let n = t.pts.len() as f64;
+        let var = s2 - s1 * s1 / n;
+        if var <= n * MIN_STD * MIN_STD { -1.0 } else { (st / (var * t.tnorm as f64).sqrt()).clamp(-1.0, 1.0) as f32 }
+    }
+
+    /// Прежний search: тот же обход, без потоков (порядок строк тот же, что был у потоков по частям).
+    fn search_pointwise(img: &Gray, t: &Template, x0: i32, y0: i32, x1: i32, y1: i32, keep: usize) -> Vec<(f32, i32, i32)> {
+        let r = t.r as i32;
+        let (x0, y0) = (x0.max(r), y0.max(r));
+        let (x1, y1) = (x1.min(img.w as i32 - 1 - r), y1.min(img.h as i32 - 1 - r));
+        let mut all = vec![];
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                all.push((ncc_pointwise(img, t, x, y), x, y));
+            }
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut out: Vec<(f32, i32, i32)> = Vec::new();
+        let sep = (r / 2).max(2);
+        for c in all {
+            if out.iter().all(|o| (o.1 - c.1).abs() > sep || (o.2 - c.2).abs() > sep) {
+                out.push(c);
+                if out.len() >= keep {
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    fn fixture() -> Option<(Reference, Gray, f32, f32)> {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let shot = root.parent()?.join("docs/test_screenshot.png");
+        if !shot.is_file() {
+            return None;
+        }
+        let shot = Frame::load(&shot).ok()?;
+        // область мини-карты по умолчанию (cx 190, cy 142, r 74, запас 18), скриншот 1919×1079 → s≈1
+        let crop = shot.crop(98, 50, 282, 234);
+        let reference = Reference::load(&root.join("data/bundled/map")).ok()?;
+        Some((reference, Gray::from_frame(&crop), 92.0, 92.0))
+    }
+
+    #[test]
+    fn ncc_runs_match_pointwise() {
+        let Some((reference, gray, cx, cy)) = fixture() else { return };
+        let g = Geometry::default();
+        let (ang, _) = compass::phase(&gray, cx, cy, 1.0);
+        let mut checked = 0;
+        for h in compass::candidates(ang) {
+            for l in [2, 4, 8, 16] {
+                let img = reference.level(l);
+                let Some(t) = template(&gray, cx, cy, 1.0, h, l, &g, img.w) else { continue };
+                let r = t.r as i32;
+                let step = (img.w as i32 / 37).max(1);
+                for y in (r..img.h as i32 - r).step_by(step as usize) {
+                    for x in (r..img.w as i32 - r).step_by(step as usize) {
+                        assert_eq!(ncc(img, &t, x, y).to_bits(), ncc_pointwise(img, &t, x, y).to_bits(), "L{l} h{h} ({x},{y})");
+                        checked += 1;
+                    }
+                }
+                // крайние допустимые позиции
+                for (x, y) in [(r, r), (img.w as i32 - 1 - r, img.h as i32 - 1 - r), (r, img.h as i32 - 1 - r)] {
+                    assert_eq!(ncc(img, &t, x, y).to_bits(), ncc_pointwise(img, &t, x, y).to_bits());
+                }
+            }
+        }
+        assert!(checked > 1000);
+    }
+
+    #[test]
+    fn search_matches_pointwise() {
+        let Some((reference, gray, cx, cy)) = fixture() else { return };
+        let g = Geometry::default();
+        let (ang, _) = compass::phase(&gray, cx, cy, 1.0);
+        for h in compass::candidates(ang) {
+            // по всей карте на 1/16 (крупный поиск — в пуле), рядом с позицией на 1/8 и 7×7 на 1/2
+            let img = reference.level(16);
+            let t = template(&gray, cx, cy, 1.0, h, 16, &g, img.w).unwrap();
+            assert_eq!(search(img, &t, 0, 0, img.w as i32, img.h as i32, GLOBAL_KEEP),
+                       search_pointwise(img, &t, 0, 0, img.w as i32, img.h as i32, GLOBAL_KEEP));
+            let img = reference.level(8);
+            let t = template(&gray, cx, cy, 1.0, h, 8, &g, img.w).unwrap();
+            assert_eq!(search(img, &t, 240 - 56, 400 - 56, 240 + 56, 400 + 56, 2), search_pointwise(img, &t, 240 - 56, 400 - 56, 240 + 56, 400 + 56, 2));
+            let img = reference.level(2);
+            let t = template(&gray, cx, cy, 1.0, h, 2, &g, img.w).unwrap();
+            assert_eq!(search(img, &t, 956, 1593, 962, 1599, 1), search_pointwise(img, &t, 956, 1593, 962, 1599, 1));
         }
     }
 }

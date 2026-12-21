@@ -17,6 +17,9 @@ fn arg(name: &str) -> Option<String> {
 
 fn main() -> eframe::Result {
     winapi::set_dpi_awareness();
+    // «ниже обычного» (BELOW_NORMAL_PRIORITY_CLASS): игра на переднем плане важнее; окну хватает
+    // простаивающих ядер, а потоки чтения экрана и так понижены относительно класса процесса
+    winapi::lower_process_priority();
     let (w, h) = arg("--size")
         .and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
         .unwrap_or((1480.0f32, 900.0f32));
