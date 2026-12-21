@@ -1767,8 +1767,10 @@ mod tests {
     }
 
     fn assert_same_csv(got: &Path, expected: &str) {
-        let got = std::fs::read(got).unwrap();
-        let exp = std::fs::read(Path::new(FIX).join(expected)).unwrap();
+        // \r\n → \n: git на Windows (core.autocrlf) распаковывает фикстуры с \r\n
+        let crlf = |b: Vec<u8>| String::from_utf8_lossy(&b).replace("\r\n", "\n").into_bytes();
+        let got = crlf(std::fs::read(got).unwrap());
+        let exp = crlf(std::fs::read(Path::new(FIX).join(expected)).unwrap());
         if got != exp {
             let g = String::from_utf8_lossy(&got);
             let e = String::from_utf8_lossy(&exp);
@@ -1814,7 +1816,9 @@ mod tests {
         let got: Value = serde_json::from_str(&std::fs::read_to_string(tmp.path().join("exploration.json")).unwrap()).unwrap();
         let exp: Value = serde_json::from_str(&fix("expected_exploration.json")).unwrap();
         assert_eq!(got, exp);
-        assert_eq!(std::fs::read_to_string(tmp.path().join("exploration.json")).unwrap(), fix("expected_exploration.json"));
+        // переводы строк не сравниваем: git на Windows (core.autocrlf) распаковывает фикстуру с \r\n
+        assert_eq!(std::fs::read_to_string(tmp.path().join("exploration.json")).unwrap().replace("\r\n", "\n"),
+                   fix("expected_exploration.json").replace("\r\n", "\n"));
         assert!(rep.lines.iter().any(|l| l.contains("кодов привязано точно по id точки")), "{:#?}", rep.lines);
 
         // повторный запуск поверх: резервная копия прежнего файла
