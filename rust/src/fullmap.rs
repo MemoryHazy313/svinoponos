@@ -159,46 +159,48 @@ fn best_near(img: &Gray, t: &Rect, x: i32, y: i32, rad: i32) -> (f32, i32, i32) 
     b
 }
 
-/// Центр экрана карты → позиция. None — на экране не карта (или однотонно).
-pub fn locate(reference: &Reference, screen: &Frame) -> Option<FullmapFix> {
-    let t0 = Instant::now();
-    let pyr = ScreenPyr::new(screen);
+fn scales() -> Vec<f32> {
     let mut scales = Vec::new();
     let mut s = SCALE_MIN;
     while s <= SCALE_MAX {
         scales.push(s);
         s *= SCALE_STEP;
     }
-    // грубо: 1/32, все масштабы, вся карта (масштабы делятся между потоками)
+    scales
+}
+
+/// Центр экрана карты → позиция. None — на экране не карта (или однотонно).
+pub fn locate(reference: &Reference, screen: &Frame) -> Option<FullmapFix> {
+    let t0 = Instant::now();
+    locate_in(reference, &ScreenPyr::new(screen), t0)
+}
+
+fn locate_in(reference: &Reference, pyr: &ScreenPyr, t0: Instant) -> Option<FullmapFix> {
+    let scales = scales();
+    // грубо: 1/32, все масштабы, вся карта (масштабы делятся между потоками пула; порядок частей тот же)
     let l = 32;
     let img = reference.level(l);
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4);
-    let chunk = scales.len().div_ceil(threads);
-    let mut cands: Vec<(f32, i32, i32, f32)> = std::thread::scope(|sc| {
-        let hs: Vec<_> = scales
-            .chunks(chunk)
-            .map(|part| {
-                let pyr = &pyr;
-                sc.spawn(move || {
-                    let mut out = Vec::new();
-                    for &s in part {
-                        let Some(t) = pyr.rect(l, s, COARSE_POINTS) else { continue };
-                        // центр экрана может быть у самого края карты, но не за ним
-                        for y in 0..img.h as i32 {
-                            for x in 0..img.w as i32 {
-                                let c = ncc(img, &t, x, y);
-                                if c > 0.2 {
-                                    out.push((c, x, y, s));
-                                }
-                            }
-                        }
+    let chunk = scales.len().div_ceil(crate::pool::parts()).max(1);
+    let parts: Vec<&[f32]> = scales.chunks(chunk).collect();
+    let mut cands: Vec<(f32, i32, i32, f32)> = crate::pool::run(parts.len(), &|i| {
+        let mut out = Vec::new();
+        for &s in parts[i] {
+            let Some(t) = pyr.rect(l, s, COARSE_POINTS) else { continue };
+            // центр экрана может быть у самого края карты, но не за ним
+            for y in 0..img.h as i32 {
+                for x in 0..img.w as i32 {
+                    let c = ncc(img, &t, x, y);
+                    if c > 0.2 {
+                        out.push((c, x, y, s));
                     }
-                    out
-                })
-            })
-            .collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
-    });
+                }
+            }
+        }
+        out
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     if cands.is_empty() {
         return None;
     }

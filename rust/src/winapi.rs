@@ -49,6 +49,24 @@ mod imp {
         }
     }
 
+    /// Имя процесса последнего окна переднего плана: окно игры проверяется ~40 раз в секунду
+    /// (потоки позиции и наград, горячие клавиши), а открывать процесс каждый раз незачем.
+    static LAST_PROCESS: std::sync::Mutex<Option<(isize, u32, String)>> = std::sync::Mutex::new(None);
+
+    fn is_process(hwnd: isize, pid: u32, process: &str) -> bool {
+        let mut last = LAST_PROCESS.lock().unwrap();
+        if let Some((h, p, name)) = last.as_ref() {
+            if *h == hwnd && *p == pid {
+                return name.eq_ignore_ascii_case(process);
+            }
+        }
+        let name = process_name(pid);
+        let ok = name.eq_ignore_ascii_case(process);
+        // пустое имя (процесс не открылся) не запоминаем — спросим ещё раз
+        *last = (!name.is_empty()).then_some((hwnd, pid, name));
+        ok
+    }
+
     pub fn foreground_game_window(process: &str) -> Option<GameWindow> {
         unsafe {
             let hwnd = GetForegroundWindow();
@@ -57,7 +75,7 @@ mod imp {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, &mut pid);
-            if !process_name(pid).eq_ignore_ascii_case(process) {
+            if !is_process(hwnd as isize, pid, process) {
                 return None;
             }
             let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
