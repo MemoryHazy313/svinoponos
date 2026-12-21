@@ -72,7 +72,23 @@ More things it can do:
 - **The arrow** is yours to tune: style, size, colour, opacity and position on screen — for example right above
   your character. Right-click the arrow button in the header to open its settings.
 - **Fresh points.** "⋯" → "Update points from browser cache…" picks up data from the community map sites you
-  have already opened in your browser. The app itself downloads nothing.
+  have already opened in your browser. The app itself downloads nothing. See how below.
+- **Unconfirmed points.** Points that disappeared from the tracker or are disputed there are not deleted, but they
+  stay out of the regular routes. Visit them separately with the "Unconfirmed" route.
+
+### How to update the points
+
+1. Open all three sites in a browser (Chrome, Yandex, Opera / Opera GX, Edge, Brave, Vivaldi or Firefox) and wait
+   until the map on each one has fully loaded:
+   - [silverpalacetracker.com](https://silverpalacetracker.com): the main database of points and chests;
+   - [silverpalacegame.wiki/tools/interactive-map](https://silverpalacegame.wiki/tools/interactive-map): sewer
+     floors and points;
+   - [silverpalace.life/database/exploration](https://silverpalace.life/database/exploration): safe codes and the
+     City Exploration table.
+2. Back in the app: "⋯" → "Update points from browser cache…" → "Update".
+3. The app shows what it found on each site. If a site is missing from the cache, it says what was not updated
+   because of that: open that page again and retry. The previous database is kept as a backup, and your
+   "collected" marks are kept.
 
 Hotkeys (all with Ctrl+Alt): F8 — Collected, F9 — Postpone, F10 — Not there, F6 — Un-collect, F7 — Start / Stop,
 F11 — arrow, F12 — minimap. Change them on the **Hotkeys** tab: F1–F24, the numpad and the side mouse buttons
