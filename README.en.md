@@ -1,0 +1,105 @@
+# SvinoPonos
+
+[Русский](README.md) · **English**
+
+SvinoPonos is a free navigator and companion app for **Silver Palace**. It shows where the nearest chest,
+lost package, safe or puzzle is, points you to it with an arrow drawn right over the game, and remembers what
+you have already collected. It comes with an interactive city map holding every known point, and keeps a
+separate progress log for each account.
+
+I built it for myself, to finish the city to 100% without keeping a browser map open on the side. Feel free to
+use it: the app is free and the source code is open.
+
+## How it works, honestly
+
+SvinoPonos simply looks at the screen the way you do: at the minimap, the UID in the corner and the reward
+pop-ups. That is all it touches:
+
+- it never reads the game's memory or interferes with its process;
+- it never presses anything for you;
+- it never saves screen frames — they stay in memory only;
+- it never goes online by itself.
+
+This is an unofficial fan project. The game and everything related to it belong to its developers, so please
+read the game's rules yourself.
+
+> The first versions (1.x) were written in Python. Since 2.0 the app has been completely rewritten in Rust: one
+> fast exe with a new interface that barely loads your PC while you play.
+
+## Installation
+
+1. Download `SvinoPonos-2.0.2-windows-x64.zip` from **Releases**.
+2. Extract the whole archive into any folder. Keep `onnxruntime.dll` and the `models` folder next to
+   `svinoponos.exe` — UID reading and auto-marking need them.
+3. Run `svinoponos.exe`.
+
+Requires 64-bit Windows 10 (2004 or newer) or 11. Nothing else to install: the markers database (1473 points,
+1256 of them rewards) and the city map are built into the app. On first launch it unpacks them into
+`%LOCALAPPDATA%\SvinoPonos`, where your settings and progress logs live too.
+
+## Usage
+
+Switch the game to "Borderless window". On first launch a wizard helps you pick the screen areas.
+
+Then it is simple: choose a route on the left, press **Start** and go back to the game. Your profile is picked
+up automatically by UID. An arrow with the distance to the target appears over the game, and the minimap shows
+the route points and a line to the nearest one. Pick up a chest or a package and the point is marked by itself,
+even mid-flight. If the app gets it wrong, press **Undo** (Ctrl+Z) or mark the point as not collected again.
+
+More things it can do:
+
+- **Routes.** "Most efficient way to 100%" only leads you through what actually counts toward district
+  progress. There are also "100% exploration", "Chests", "Chests and postboxes" and more.
+- **Order.** "Efficient route" — a short path through all points, or "Nearest point".
+- **Map layers.** "Surface", "Sewer" or both at once.
+- **Collected points** can be hidden or shown, and a point marked by mistake can be returned.
+- **The arrow** is yours to tune: style, size, colour, opacity and position on screen — for example right above
+  your character. Right-click the arrow button in the header to open its settings.
+- **Fresh points.** "⋯" → "Update points from browser cache…" picks up data from the community map sites you
+  have already opened in your browser. The app itself downloads nothing.
+
+Hotkeys (all with Ctrl+Alt): F8 — Collected, F9 — Postpone, F10 — Not there, F6 — Un-collect, F7 — Start / Stop,
+F11 — arrow, F12 — minimap. Change them on the **Hotkeys** tab: F1–F24, the numpad and the side mouse buttons
+all work. Hotkeys are only active while the game is focused, so they never get in the way of other apps.
+
+The interface language — English or Russian — is switched in "⋯" → "Language / Язык".
+
+Tip: don't share your profiles or screenshots where your UID is visible.
+
+## Where the points come from
+
+The points are gathered from open community maps:
+
+- [silverpalacetracker.com](https://silverpalacetracker.com) — the base data;
+- [silverpalace.gg](https://silverpalace.gg) — points, streets and map tiles;
+- [silverpalacegame.wiki](https://silverpalacegame.wiki) — points and sewer floors;
+- [silverpalace.life](https://silverpalace.life) — safe codes and "City exploration" tasks.
+
+Duplicate points from different sources are merged, and your "collected" marks move to the point that stays.
+Many thanks to everyone who builds these maps.
+
+## Building from source
+
+The source code lives in the `rust` folder. You need Rust: `winget install -e --id Rustlang.Rustup`.
+
+1. Take the models from the release archive and put them into `rust\models`, and put `onnxruntime.dll` and
+   `onnxruntime_providers_shared.dll` into `rust\ort`.
+2. Run `build_rust.bat`: it builds the app, runs the tests and puts everything into `rust_bin`. The report goes
+   to `rust_build_log.txt`.
+3. `ui.bat` starts the window; `live.bat` checks screen reading in the game without writing to your log.
+
+Tests also run on Linux: `cd rust && cargo test --release`.
+
+Where to start reading the code:
+
+- `rust/src/locator.rs` — position from the minimap;
+- `rust/src/ocr.rs` — UID and reward recognition;
+- `rust/src/worker.rs`, `collect.rs` — background screen reading and auto-marking;
+- `rust/src/navigation.rs`, `planner.rs` — target choice and route order;
+- `rust/src/importer.rs`, `browser_cache.rs` — merging databases and reading the browser cache;
+- `rust/src/ui/` — the window, the map and the in-game overlays.
+
+## License
+
+MIT — use it, change it and share it freely. Third-party components and their licenses are listed in
+`THIRD-PARTY-NOTICES.txt` inside the release archive.
