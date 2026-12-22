@@ -374,8 +374,8 @@ fn dedupe_real_base() {
     let (raw, _) = markers::load_markers_raw(&root().join("rust").join("data").join("bundled").join("markers_merged.csv")).unwrap();
     let (ms, pairs) = markers::dedupe(raw);
     let al = markers::alias_map(&pairs);
-    // 92 пары «трекер + сайты» и 3 «на одном месте»: 1568 -> 1473 записи
-    assert_eq!((pairs.len(), ms.len()), (95, 1473));
+    // пары «трекер + сайты» и «на одном месте»: 1662 -> 1566 записей (база 2.1.5)
+    assert_eq!((pairs.len(), ms.len()), (96, 1566));
     let ids: HashSet<i64> = ms.iter().map(|m| m.id).collect();
     // реальные пары из базы: (оставлен, убран)
     for (kept, dropped) in [(3717, 4128), (2521, 4167), (3389, 4125), (2398, 4159), (2821, 4201), (3034, 3764),

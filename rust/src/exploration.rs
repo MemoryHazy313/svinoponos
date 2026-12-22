@@ -73,10 +73,23 @@ fn parse(v: &Value) -> Option<Table> {
 pub fn load() -> Table {
     if let Some(p) = paths::find_data_file("exploration.json") {
         if let Some(t) = std::fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).and_then(|v| parse(&v)) {
-            return t;
+            return with_builtin_districts(t);
         }
     }
     parse(&BUILTIN["default"]).expect("встроенная таблица исследования")
+}
+
+/// silverpalace.life иногда отдаёт вид без разбивки по районам: тогда разбивка берётся из встроенной таблицы.
+fn with_builtin_districts(mut t: Table) -> Table {
+    let builtin = parse(&BUILTIN["default"]).unwrap_or_default();
+    for (k, kind) in t.iter_mut() {
+        if kind.per_district.is_empty() {
+            if let Some((_, b)) = builtin.iter().find(|(bk, _)| bk == k) {
+                kind.per_district = b.per_district.clone();
+            }
+        }
+    }
+    t
 }
 
 /// (взято, всего по игре, точек в базе) по районам и группам; группы в порядке таблицы.
@@ -171,4 +184,18 @@ pub fn quota_active(markers: &[Marker], status_of: impl Fn(i64) -> String, distr
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_districts_come_from_builtin() {
+        let mut v = BUILTIN["default"].clone();
+        v["streetside-gossip"][2] = serde_json::json!({});
+        let t = with_builtin_districts(parse(&v).unwrap());
+        let g = &t.iter().find(|(k, _)| k == "streetside-gossip").unwrap().1;
+        assert!(!g.per_district.is_empty());
+    }
 }

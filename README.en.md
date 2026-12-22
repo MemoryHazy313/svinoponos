@@ -28,13 +28,13 @@ read the game's rules yourself.
 
 ## Installation
 
-1. Download `SvinoPonos-2.1.2-windows-x64.zip` from **Releases**.
+1. Download `SvinoPonos-2.1.5-windows-x64.zip` from **Releases**.
 2. Extract the whole archive into any folder. Keep `onnxruntime.dll` and the `models` folder next to
    `svinoponos.exe` — UID reading and auto-marking need them.
 3. Run `svinoponos.exe`.
 
-Requires 64-bit Windows 10 (2004 or newer) or 11. Nothing else to install: the markers database (1473 points,
-1256 of them rewards) and the city map are built into the app. On first launch it unpacks them into the `data`
+Requires 64-bit Windows 10 (2004 or newer) or 11. Nothing else to install: the markers database (1566 points,
+108 of them unconfirmed) and the city map are built into the app. On first launch it unpacks them into the `data`
 folder next to `svinoponos.exe`, where your settings and progress logs live too.
 
 ### Where the data lives
@@ -49,7 +49,7 @@ text editor while the app is closed. Quick way to open the folder: "⋯" → "Op
 - On first launch the app looks for your previous data and asks whether to copy it into `data`. It first checks
   the `data` folder of the copy you played with last; its address is in `%LOCALAPPDATA%\SvinoPonos\ПЕРЕЕХАЛО.txt`
   ("moved"). If the data is no longer there, the app tells you and lets you choose: take the older data from
-  `%LOCALAPPDATA%\SvinoPonos` (where versions before 2.1.2 kept it) or move nothing. The previous folder stays as it
+  `%LOCALAPPDATA%\SvinoPonos` (where versions before 2.1.5 kept it) or move nothing. The previous folder stays as it
   is, and the note now points to the new copy. "No" starts with clean settings.
 - To move the app to another PC together with your progress, just copy the whole app folder.
 - The `profiles` folder contains your UID (the file names are UIDs). Don't send it to anyone or share it
